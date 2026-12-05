@@ -1,0 +1,286 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  PMSM açık çevrim (V/f) sürüş — MATLAB modeliyle eşlenmiş
+//  (matlab_openloop/pmsm_openloop_simulation: .m + .slx)
+//
+//  Amaç: labdaki akım ölçümünü teyit etmek için inverter kol (faz) akımlarının
+//  nasıl görünmesi gerektiğini görmek. Lab: ABB ACS355, V/f, 3000 rpm.
+//
+//  Motor (Arçelik IPMSM, MATLAB script'iyle aynı):
+//      p = 4, Rs = 3.1 Ohm, Ld = 15.7 mH, Lq = 19.7 mH, flux_m = 99 mWb,
+//      J = 1.4e-3 kg·m² (tek motor), B = 5e-5 N·m·s/rad
+//
+//  Sürücü (ACS355 ayarlarıyla aynı):
+//      DC bara 310 V, V_nom = 148 V hat-hat RMS @ 200 Hz (3000 rpm),
+//      faz tepe 120.8 V, V/f = 0.604 V/Hz, boost = Rs·1.5 A = 4.65 V (nominal
+//      frekansta sıfıra iner), rampa 0 → 200 Hz 5 s, SVPWM 4 kHz
+//
+//  Kontrolcü, MATLAB'daki vf_vabc_stab fonksiyonunun birebir karşılığı:
+//      fe0  = fe_max · min(t / t_ramp, 1)
+//      Vpk  = V_boost·(1 − fe0/fe_max) + k_vf·fe0
+//      Vabc = Vpk · [sin θ, sin(θ − 120°), sin(θ + 120°)]
+//      P    = Vabc · Iabc_f        (Iabc_f: 2 kHz alçak geçiren süzgeçli akım)
+//      fe   = fe0 − Ks·HPF(P)      (Ks = 0.01 Hz/W, HPF kesimi 2 Hz)
+//      θ    = θ + 2π·fe·h
+//  Ks = 0 saf V/f'dir. Saf V/f bu motorda kararsız (salınım yavaşça büyür);
+//  Ks salınımı söndürür. Hız ya da konum kontrolcüye girmez.
+//
+//      t ─► V/f + Ks ─► Vabc ─► /(Vdc/2) ─► SVPWM 4k ─► köprü (310 V)
+//            ▲                                            │
+//            └─ i_f (2 kHz LPF) ◄─ i_leg (0 V kaynaklar) ◄┴─► IPMSM
+//
+//  ── Beklenen sonuç ───────────────────────────────────────────────────────────
+//
+//  3000 rpm'de uygulanan 120.8 V tepe gerilim zıt EMK'ya (flux_m·ωe = 124.4 V)
+//  çok yakın, alan zayıflatma neredeyse yok. Boşta akımın temel bileşeni çok
+//  küçük, ~0.19 A tepe (PWM'siz dq modelinin sonucu). 4 kHz'deki PWM
+//  dalgalılığı bu temel bileşenle aynı mertebede ya da daha büyük olabilir,
+//  yani boşta ham akım sinüsten çok dalgalılık gibi görünebilir. MATLAB'ın
+//  kaydettiği akım 2 kHz süzgeçten geçtiği için daha temiz görünür; burada
+//  ikisi de kaydediliyor.
+//
+//  Senkron PWM: 4 kHz / 200 Hz = tam 20 (çift sayı). Taşıyıcı ile referansın
+//  faz ilişkisi kilitlenince PWM deseni yarım dalga simetrisini kaybeder ve
+//  faz akımlarında kalıcı küçük bir DC oluşur. Simülasyonda bu DC yaklaşık
+//  A +0.065, B +0.026, C −0.091 A; yalnızca Rs ile sınırlandığı için ~0.3 V'luk
+//  DC gerilim hatası yeter. 4.1 kHz'de (oran 20.5) ~5 kat küçülüyor. Gerçek
+//  sürücüde frekans tam kilitli değilse bu ofset yavaşça gezinir.
+//
+//  ── Kaydedilenler ────────────────────────────────────────────────────────────
+//
+//      main.i_leg_a/b/c   ham kol akımları, A (+ = köprüden motora): osiloskop
+//      main.i_f_a         2 kHz süzgeçli A akımı: MATLAB "To Workspace" karşılığı
+//      main.omega, main.motor_i_d, main.motor_i_q,
+//      main.delta_deg     (gerilim vektörü − rotor d ekseni, °el)
+//
+//  ── MATLAB modelinden kalan farklar ──────────────────────────────────────────
+//
+//  - İnverter ideal. MATLAB'da Simscape IGBT köprüsü ("equivalent PWM"
+//    seviyesi) var; iletim düşümü uygulanan gerilimi biraz azaltıyorsa
+//    (her 1 V ≈ 0.05 A) boştaki küçük akım fark edilir şekilde değişebilir.
+//  - Ölü zaman ikisinde de yok.
+//  - Bu dosyada açı ve süzgeçler, adım boyu dt yerine gerçekten geçen süreyle
+//    (time − t_prev) biriktirilir; .zcd adımları böldüğü için dt ile
+//    biriktirme açıyı ~%4 hızlı yürütüyordu.
+//
+//  t = 0'daki "OP FAILED" satırı zararsızdır (FOC örneğinde de var).
+// ─────────────────────────────────────────────────────────────────────────────
+
+// 7 s'lik koşu ~4 milyon adım; her kolon CSV'ye ~55 MB ekler. omega_ref ve
+// v_amp zamandan hesaplanabildiği için kaydedilmiyor (plot.py hesaplıyor).
+// Gerekirse ekleyin: main.i_f_b, main.i_f_c, I(main.vbus), main.omega_ref,
+// main.v_amp, main.torque_em
+.save(main.i_leg_a, main.i_leg_b, main.i_leg_c, main.i_f_a,
+      main.omega, main.motor_i_d, main.motor_i_q, main.delta_deg);
+
+.tran(0, 7, 5u);   // MATLAB'daki gibi 7 s. PWM kenarlarını .zcd yerleştirir.
+.solver(ndf2);
+.zcd;
+
+from <math> import sin, cos;
+from <electromechanical> import IPMSM;
+from <power/inverter/ideal> import IdealThreePhaseBridge;
+from <power/modulation/pwm> import Spwm3MinMax;
+
+// ═══════════════════════════════════════════════════════════════
+//  V/f KONTROLCÜSÜ — MATLAB vf_vabc_stab (digital)
+// ═══════════════════════════════════════════════════════════════
+
+digital module VfStab<double fe_max, double t_ramp, double v_boost, double k_vf,
+                      double ks, double tau_hp>
+    (input double i_a, input double i_b, input double i_c,
+     output double theta_vec, output double omega_ref, output double v_amp,
+     output double ref_a, output double ref_b, output double ref_c)[]
+{
+    double pi = 3.14159265358979;
+
+    state double theta  = 0;
+    state double p_lpf  = 0;
+    state double t_prev = 0;
+
+    double h = time - t_prev;      // gerçekten geçen süre (bkz. başlık)
+    t_prev = time;
+
+    // 1) Frekans rampası
+    double fe0 = fe_max;
+    if (time < t_ramp) {
+        fe0 = fe_max * time / t_ramp;
+    }
+
+    // 2) V/f genliği (boost nominal frekansta sıfıra iner)
+    double vpk = v_boost * (1.0 - fe0 / fe_max) + k_vf * fe0;
+
+    // 3) Gerilim referansı (önceki adımdaki açı ile)
+    double va = vpk * sin(theta);
+    double vb = vpk * sin(theta - 2.0 * pi / 3.0);
+    double vc = vpk * sin(theta + 2.0 * pi / 3.0);
+
+    // 4) Anlık elektriksel güç ve yüksek geçiren süzgeç
+    double p_in = va * i_a + vb * i_b + vc * i_c;
+    p_lpf = p_lpf + h / tau_hp * (p_in - p_lpf);
+    double p_hp = p_in - p_lpf;
+
+    // 5) Frekans düzeltmesi ve açı integrali (açı izleme için sarılmaz)
+    double fe = fe0 - ks * p_hp;
+    theta = theta + 2.0 * pi * fe * h;
+
+    ref_a = va;
+    ref_b = vb;
+    ref_c = vc;
+
+    // İzleme: Vα = Vpk·sin θ, Vβ = −Vpk·cos θ → vektör açısı θ − 90°
+    theta_vec = theta - pi / 2.0;
+    omega_ref = 2.0 * pi * fe0 / 4.0;            // mekanik, rad/s (p = 4)
+    v_amp     = vpk;
+}
+
+// Birinci dereceden alçak geçiren süzgeç, üç kanal (MATLAB "Low-Pass Filter 1",
+// T = 1/(2π·f_c)). Kontrolcüye ve MATLAB'ın kaydettiği akıma giden yol.
+digital module CurrentLpf<double f_c>
+    (input double x_a, input double x_b, input double x_c,
+     output double y_a, output double y_b, output double y_c)[]
+{
+    state double s_a = 0;
+    state double s_b = 0;
+    state double s_c = 0;
+    state double t_prev = 0;
+
+    double h = time - t_prev;
+    t_prev = time;
+    double k = h * 2.0 * 3.14159265358979 * f_c;
+    if (k > 1.0) { k = 1.0; }
+
+    s_a = s_a + k * (x_a - s_a);
+    s_b = s_b + k * (x_b - s_b);
+    s_c = s_c + k * (x_c - s_c);
+    y_a = s_a;
+    y_b = s_b;
+    y_c = s_c;
+}
+
+// Faz referansları (volt) → modülatörün ±1 aralığı: yarım baraya böl.
+digital module VoltsToRef<double vdc>
+    (input double va, input double vb, input double vc,
+     output double ra, output double rb, output double rc)[]
+{
+    ra = va / (0.5 * vdc);
+    rb = vb / (0.5 * vdc);
+    rc = vc / (0.5 * vdc);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  KOL AKIMI ÖLÇÜMÜ (analog)
+// ═══════════════════════════════════════════════════════════════
+//
+//  Her fazda köprü çıkışı ile motor ucu arasına seri 0 V kaynak: ideal bir
+//  akım probu. I(kaynak) + uçtan girip − uçtan çıkan akım, yani köprüden
+//  motora akan kol akımı. PWM dalgalılığı dahil gerçek anlık akım.
+
+analog module LegCurrentSense<>
+    (output double i_a, output double i_b, output double i_c)
+    [wire a_in, wire b_in, wire c_in, wire a_out, wire b_out, wire c_out]
+{
+    voltage_source sa<0>() [a_in, a_out];
+    voltage_source sb<0>() [b_in, b_out];
+    voltage_source sc<0>() [c_in, c_out];
+
+    i_a = I(sa);
+    i_b = I(sb);
+    i_c = I(sc);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  YÜK VE İZLEME (digital)
+// ═══════════════════════════════════════════════════════════════
+
+// Yük torku, N·m: t_step'e kadar 0, sonra T_step (şafttan çekilen akım).
+digital module LoadStep<double T_step, double t_step>
+    (output double t_load)[]
+{
+    t_load = 0;
+    if (time >= t_step) {
+        t_load = T_step;
+    }
+}
+
+// Gerilim vektörü ile rotor d ekseni arasındaki elektriksel açı, derece.
+// Yalnızca izleme içindir. Sınırlı kalmalı; 360° kayması senkronizm kaybıdır.
+digital module AngleMonitor<>
+    (input double theta_vec, input double theta_e, output double delta_deg)[]
+{
+    delta_deg = (theta_vec - theta_e) * 180.0 / 3.14159265358979;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  ÜST SEVİYE
+// ═══════════════════════════════════════════════════════════════
+
+module main<>()[]
+{
+    wire dc_p;
+    wire inv_a, inv_b, inv_c;   // köprü çıkışları
+    wire va, vb, vc;            // motor uçları
+    wire shaft;                 // V(shaft) = ωm [rad/s], akım = tork [N·m]
+
+    state double i_leg_a = 0;
+    state double i_leg_b = 0;
+    state double i_leg_c = 0;
+    state double i_f_a = 0;
+    state double i_f_b = 0;
+    state double i_f_c = 0;
+
+    state double theta_vec = 0;
+    state double omega_ref = 0;
+    state double v_amp = 0;
+    state double ref_a = 0;
+    state double ref_b = 0;
+    state double ref_c = 0;
+    state double rn_a = 0;
+    state double rn_b = 0;
+    state double rn_c = 0;
+    state double s_a = 0;
+    state double s_b = 0;
+    state double s_c = 0;
+
+    state double omega = 0;
+    state double motor_i_d = 0;
+    state double motor_i_q = 0;
+    state double theta_e = 0;
+    state double torque_em = 0;
+    state double t_load = 0;
+    state double delta_deg = 0;
+
+    // ── V/f kontrolcü (MATLAB 'ol' struct'ı) ──
+    //   fe_max t_ramp V_boost      k_vf                      Ks    tau_hp
+    module vf = VfStab<200, 5.0, 4.65, 148*(2**0.5)/(3**0.5)/200, 0.01, 1/(2*3.14159265358979*2)>
+                    (i_f_a, i_f_b, i_f_c,
+                     theta_vec, omega_ref, v_amp, ref_a, ref_b, ref_c)[];
+
+    // ── Kontrolcünün akım girişi: 2 kHz süzgeç (MATLAB Low-Pass Filter 1) ──
+    module ifilt = CurrentLpf<2000>(i_leg_a, i_leg_b, i_leg_c, i_f_a, i_f_b, i_f_c)[];
+
+    // ── Güç katı: 310 V bara, 4 kHz SVPWM, ideal köprü ──
+    module scale = VoltsToRef<310>(ref_a, ref_b, ref_c, rn_a, rn_b, rn_c)[];
+    module pwm   = Spwm3MinMax<4k>(rn_a, rn_b, rn_c, s_a, s_b, s_c)[];
+
+    voltage_source vbus<310>() [dc_p, gnd];
+    module inverter = IdealThreePhaseBridge<>(s_a, s_b, s_c)
+                          [dc_p, gnd, inv_a, inv_b, inv_c];
+
+    // ── Kol akımı ölçümü ──
+    module isense = LegCurrentSense<>(i_leg_a, i_leg_b, i_leg_c)
+                        [inv_a, inv_b, inv_c, va, vb, vc];
+
+    // ── Motor: Arçelik IPMSM ──
+    //                        Rs   Ld     Lq     flux_m p  J       B    theta0
+    module motor_pmsm = IPMSM<3.1, 15.7m, 19.7m, 99m,   4, 0.0014, 5e-5, 0>
+                            (omega, motor_i_d, motor_i_q, theta_e, torque_em)
+                            [va, vb, vc, shaft];
+
+    // ── Yük: MATLAB'daki gibi 0 (ol.T_load). Tork sensöründen ölçünce
+    //    ilk parametreyi güncelleyin; ikinci parametre yükün bindiği an. ──
+    module load = LoadStep<0.0, 0>(t_load)[];
+    current_source<>(t_load)[shaft, gnd];
+
+    // ── İzleme ──
+    module mon = AngleMonitor<>(theta_vec, theta_e, delta_deg)[];
+}

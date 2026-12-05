@@ -55,7 +55,11 @@
 /* USER CODE END 0 */
 
 /* External variables --------------------------------------------------------*/
-
+extern ADC_HandleTypeDef hadc1;
+extern ADC_HandleTypeDef hadc2;
+extern DMA_HandleTypeDef hdma_lpuart1_rx;
+extern DMA_HandleTypeDef hdma_lpuart1_tx;
+extern UART_HandleTypeDef hlpuart1;
 /* USER CODE BEGIN EV */
 
 /* USER CODE END EV */
@@ -69,10 +73,16 @@
 void NMI_Handler(void)
 {
   /* USER CODE BEGIN NonMaskableInt_IRQn 0 */
-
+  /* Any NMI (CSS, SRAM parity, flash ECC): bridge off first.
+     CSS: HAL_RCC_NMI_IRQHandler -> HAL_RCC_CSSCallback (main.c) stops
+     everything, writes the backup-register marker and calls
+     NVIC_SystemReset(): it never returns here. */
+  TIM8->BDTR &= ~TIM_BDTR_MOE;
   /* USER CODE END NonMaskableInt_IRQn 0 */
   HAL_RCC_NMI_IRQHandler();
   /* USER CODE BEGIN NonMaskableInt_IRQn 1 */
+  /* Only non-CSS NMIs (SRAM parity, flash ECC double error) get here:
+     MOE is already off; park the CPU for the debugger. */
    while (1)
   {
   }
@@ -85,7 +95,7 @@ void NMI_Handler(void)
 void HardFault_Handler(void)
 {
   /* USER CODE BEGIN HardFault_IRQn 0 */
-
+  TIM8->BDTR &= ~TIM_BDTR_MOE;   /* bridge off before parking the CPU */
   /* USER CODE END HardFault_IRQn 0 */
   while (1)
   {
@@ -100,7 +110,7 @@ void HardFault_Handler(void)
 void MemManage_Handler(void)
 {
   /* USER CODE BEGIN MemoryManagement_IRQn 0 */
-
+  TIM8->BDTR &= ~TIM_BDTR_MOE;   /* bridge off before parking the CPU */
   /* USER CODE END MemoryManagement_IRQn 0 */
   while (1)
   {
@@ -115,7 +125,7 @@ void MemManage_Handler(void)
 void BusFault_Handler(void)
 {
   /* USER CODE BEGIN BusFault_IRQn 0 */
-
+  TIM8->BDTR &= ~TIM_BDTR_MOE;   /* bridge off before parking the CPU */
   /* USER CODE END BusFault_IRQn 0 */
   while (1)
   {
@@ -130,7 +140,7 @@ void BusFault_Handler(void)
 void UsageFault_Handler(void)
 {
   /* USER CODE BEGIN UsageFault_IRQn 0 */
-
+  TIM8->BDTR &= ~TIM_BDTR_MOE;   /* bridge off before parking the CPU */
   /* USER CODE END UsageFault_IRQn 0 */
   while (1)
   {
@@ -199,17 +209,78 @@ void SysTick_Handler(void)
 /* please refer to the startup file (startup_stm32g4xx.s).                    */
 /******************************************************************************/
 
-/* USER CODE BEGIN 1 */
+/**
+  * @brief This function handles DMA1 channel1 global interrupt.
+  */
+void DMA1_Channel1_IRQHandler(void)
+{
+  /* USER CODE BEGIN DMA1_Channel1_IRQn 0 */
 
-extern TIM_HandleTypeDef htim8;
+  /* USER CODE END DMA1_Channel1_IRQn 0 */
+  HAL_DMA_IRQHandler(&hdma_lpuart1_rx);
+  /* USER CODE BEGIN DMA1_Channel1_IRQn 1 */
+
+  /* USER CODE END DMA1_Channel1_IRQn 1 */
+}
 
 /**
-  * @brief This function handles TIM8 update interrupt -- the open-loop
-  *        control tick (see execute_open_loop_control in main.c).
+  * @brief This function handles DMA1 channel2 global interrupt.
+  */
+void DMA1_Channel2_IRQHandler(void)
+{
+  /* USER CODE BEGIN DMA1_Channel2_IRQn 0 */
+
+  /* USER CODE END DMA1_Channel2_IRQn 0 */
+  HAL_DMA_IRQHandler(&hdma_lpuart1_tx);
+  /* USER CODE BEGIN DMA1_Channel2_IRQn 1 */
+
+  /* USER CODE END DMA1_Channel2_IRQn 1 */
+}
+
+/**
+  * @brief This function handles ADC1 and ADC2 global interrupt.
+  */
+void ADC1_2_IRQHandler(void)
+{
+  /* USER CODE BEGIN ADC1_2_IRQn 0 */
+  /* 40 kHz control tick: ADC2 JEOS (all four ADCs fire on TIM8_TRGO).
+     Flags are handled by register access in Control_AdcIsr(); the HAL
+     handlers below are intentionally skipped. */
+  Control_AdcIsr();
+  return;
+  /* USER CODE END ADC1_2_IRQn 0 */
+  HAL_ADC_IRQHandler(&hadc1);
+  HAL_ADC_IRQHandler(&hadc2);
+  /* USER CODE BEGIN ADC1_2_IRQn 1 */
+
+  /* USER CODE END ADC1_2_IRQn 1 */
+}
+
+/**
+  * @brief This function handles LPUART1 global interrupt.
+  */
+void LPUART1_IRQHandler(void)
+{
+  /* USER CODE BEGIN LPUART1_IRQn 0 */
+
+  /* USER CODE END LPUART1_IRQn 0 */
+  HAL_UART_IRQHandler(&hlpuart1);
+  /* USER CODE BEGIN LPUART1_IRQn 1 */
+
+  /* USER CODE END LPUART1_IRQn 1 */
+}
+
+/* USER CODE BEGIN 1 */
+
+/**
+  * @brief TIM8 update interrupt. No longer used (the control tick is the ADC
+  *        injected-end interrupt); kept only so a stray enable cannot land in
+  *        Default_Handler. Disables itself.
   */
 void TIM8_UP_IRQHandler(void)
 {
-  HAL_TIM_IRQHandler(&htim8);
+  TIM8->DIER &= ~TIM_DIER_UIE;
+  TIM8->SR = ~TIM_SR_UIF;
 }
 
 /* USER CODE END 1 */

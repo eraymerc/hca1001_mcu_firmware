@@ -1,0 +1,316 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[turkish]{babel}
+\usepackage{textcomp}
+\usepackage{booktabs}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{icomma}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{pdflscape}
+\usepackage{tikz}
+\usetikzlibrary{babel,positioning,arrows.meta,calc,fit}
+\AtBeginDocument{\shorthandoff{=}}
+
+\title{IPMSM Alan Yönlendirmeli (FOC) Hız Kontrolü -- Hover Simülasyonu}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Giriş}
+
+İç mıknatıslı senkron motorun (IPMSM) kaskad PI ile alan yönlendirmeli hız
+kontrolü, 310~V DC baradan beslenen ideal üç fazlı köprü ve 20~kHz min-max
+SVPWM ile Hover~v0.9.0'da simüle edilmiştir
+(\texttt{hover\_simulations/FOC/foc.hvr}). Kontrolcü 40~kHz örnekleme saatinde
+çalışır; motor 100~ms'de 314~rad/s'ye hızlandırılır, ardından mile 3~N\,m yük
+yumuşak geçişle bindirilir.
+
+\section{FOC Blok Şeması}
+
+Şekil~\ref{fig:blok} modeli gösterir. Kesikli çerçevedeki bloklar
+\texttt{.clock(mcu, 25u)} saatine bağlı dijital modüllerdir: her tikte
+($t = k \cdot 25$~\textmu s) zincirin tamamı tek geçişte hesaplanır, çıkışlar bir
+sonraki tike kadar tutulur (sıfırıncı derece tutma). PWM karşılaştırıcısı ve
+yük torku saatsizdir, her çözücü adımında değerlendirilir; \texttt{.zcd} her
+PWM kenarını tam yerine koyar. Taşıyıcı $t = 0$'da $-1$'den başladığından
+(\texttt{triangle\_carrier}) tikler taşıyıcının vadi (çift $k$) ve tepe
+(tek $k$) anlarına denk gelir. Motor modeli $i_d$, $i_q$, $\theta_e$ ve
+$\omega$'yı doğrudan verir; yani akım ve konum ölçümü idealdir (ölçülen faz
+akımlarından Clarke/Park dönüşümü yoktur).
+
+\begin{landscape}
+\begin{figure}[p]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+    font=\small,
+    >={Stealth[length=2.2mm]},
+    blk/.style={draw, thick, rounded corners=1pt, align=center,
+                minimum height=1.25cm, inner sep=3pt, fill=white},
+    sum/.style={draw, thick, circle, minimum size=5mm, inner sep=0pt, fill=white},
+    lbl/.style={font=\footnotesize, inner sep=1.5pt},
+  ]
+  % ── Üst sıra: dijital kontrolcü ───────────────────────────────
+  \node[blk, minimum width=2.6cm] (ref) at (0,0)
+      {Hız referansı\\rampa\\$0 \to 314$ rad/s\\$0$--$100$ ms};
+  \node[sum] (sw) at (2.9,0) {};
+  \node[blk, minimum width=2.5cm] (spi) at (5.2,0)
+      {Hız PI\\$K_p = 0{,}1727$\\$K_i = 6{,}108$\\sınır $\pm 10$ A};
+  \node[blk, minimum width=2.4cm, minimum height=2.9cm] (mtpa) at (9.2,0)
+      {MTPA\\[2pt]$i_{d,\mathrm{ref}} = f(i_{q,\mathrm{cmd}})$\\$i_{q,\mathrm{ref}} = i_{q,\mathrm{cmd}}$};
+  \node[sum] (sd) at (12.0,1.1) {};
+  \node[sum] (sq) at (12.9,-1.1) {};
+  \node[blk, minimum width=2.4cm] (pid) at (14.8,1.1)
+      {$d$-ekseni akım PI\\$K_p = 99{,}21$\\$K_i = 18849{,}5$};
+  \node[blk, minimum width=2.4cm] (piq) at (14.8,-1.1)
+      {$q$-ekseni akım PI\\$K_p = 121{,}96$\\$K_i = 18849{,}5$};
+  \node[blk, minimum width=2.0cm, minimum height=3.4cm] (ipark) at (18.0,0)
+      {Ters\\Park\\$dq \to \alpha\beta$};
+  \node[blk, minimum width=2.0cm, minimum height=3.4cm] (iclarke) at (21.3,0)
+      {Ters\\Clarke\\$\alpha\beta \to abc$};
+  \node[blk, minimum width=2.0cm, minimum height=3.4cm] (scale) at (24.3,0)
+      {Ölçekleme\\[2pt]$\dfrac{v^*}{V_{dc}/2}$};
+
+  % ── Alt sıra: güç katı ve motor ──────────────────────────────
+  \node[blk, minimum width=3.0cm] (pwm) at (24.3,-5.6)
+      {min-max SVPWM\\20 kHz üçgen taşıyıcı\\(saatsiz, \texttt{.zcd})};
+  \node[blk, minimum width=3.0cm] (inv) at (19.6,-5.6)
+      {İdeal 3 fazlı köprü\\$V_{dc} = 310$ V\\(DC bara)};
+  \node[blk, minimum width=3.2cm, minimum height=1.6cm] (mot) at (14.2,-5.6)
+      {IPMSM\\$R_s,\ L_d,\ L_q,\ \psi_m,\ p = 4$\\$J,\ B$};
+  \node[blk, minimum width=3.4cm] (load) at (14.2,-8.4)
+      {Yük torku\\3 N\,m yumuşak geçiş\\200--250 ms (yükseltilmiş kosinüs)};
+
+  % ── İleri yol ──────────────────────────────────────────────────
+  \draw[->] (ref) -- node[lbl, above] {$\omega_{\mathrm{ref}}$} (sw);
+  \node[lbl, above left] at (sw.west) {$+$};
+  \draw[->] (sw) -- (spi);
+  \draw[->] (spi) -- node[lbl, above] {$i_{q,\mathrm{cmd}}$} (mtpa);
+  \draw[->] (mtpa.east |- sd) -- node[lbl, above, pos=0.32] {$i_{d,\mathrm{ref}}$} (sd);
+  \draw[->] (mtpa.east |- sq) -- node[lbl, above, pos=0.3] {$i_{q,\mathrm{ref}}$} (sq);
+  \node[lbl, above left] at (sd.west) {$+$};
+  \node[lbl, above left] at (sq.west) {$+$};
+  \draw[->] (sd) -- (pid);
+  \draw[->] (sq) -- (piq);
+  \draw[->] (pid.east) -- node[lbl, above] {$v_d^*$} (pid.east -| ipark.west);
+  \draw[->] (piq.east) -- node[lbl, above] {$v_q^*$} (piq.east -| ipark.west);
+  \draw[->] (ipark) -- node[lbl, above] {$v_\alpha^*, v_\beta^*$} (iclarke);
+  \draw[->] (iclarke) -- node[lbl, above] {$v_{abc}^*$} (scale);
+  \draw[->] (scale) -- node[lbl, right, align=left] {$r_a, r_b, r_c$\\($\pm 1$)} (pwm);
+  \draw[->] (pwm) -- node[lbl, above] {$s_a, s_b, s_c$} (inv);
+  \draw[->] (inv) -- node[lbl, above] {$v_a, v_b, v_c$} (mot);
+  \draw[->] (load) -- node[lbl, right] {$T_{\text{yük}}$ (mil)} (mot);
+
+  % ── Geri beslemeler (ideal ölçüm) ─────────────────────────────
+  % ω → hız PI toplama noktası
+  \draw[->] (mot.west) -- ++(-1.2,0) coordinate (w1)
+      -- (w1 -| sw) node[lbl, pos=0.5, above] {$\omega$ (ideal enkoder)}
+      -- (sw.south);
+  \node[lbl, below left] at (sw.south) {$-$};
+  % i_d, i_q → akım PI toplama noktaları
+  \draw[->] ($(mot.north)+(-1.0,0)$) |- ++(0,1.4) coordinate (d1)
+      -- (d1 -| sd) node[lbl, pos=0.5, above] {$i_d$} -- (sd.south);
+  \node[lbl, below left] at (sd.south) {$-$};
+  \draw[->] ($(mot.north)+(-0.2,0)$) |- ++(0,2.2) coordinate (q1)
+      -- (q1 -| sq) node[lbl, pos=0.5, above] {$i_q$} -- (sq.south);
+  \node[lbl, below left] at (sq.south) {$-$};
+  % θe → ters Park
+  \draw[->] ($(mot.north)+(0.8,0)$) |- ++(0,1.4) coordinate (t1)
+      -- (t1 -| ipark) node[lbl, pos=0.5, above] {$\theta_e$} -- (ipark.south);
+
+  % ── 40 kHz saat bölgesi ───────────────────────────────────────
+  \node[draw, dashed, thick, rounded corners=4pt, inner sep=8pt,
+        fit=(ref) (spi) (mtpa) (pid) (piq) (ipark) (iclarke) (scale)] (clk) {};
+  \node[anchor=south west, font=\small\bfseries] at (clk.north west)
+      {dijital kontrolcü, 40 kHz (\texttt{.clock(mcu, 25u)}, @mcu)};
+\end{tikzpicture}%
+}
+\caption{FOC modelinin blok şeması. Kesikli çerçeve: 40~kHz saate bağlı
+kontrolcü blokları. Geri beslemeler motor modelinden doğrudan alınır (ideal
+ölçüm). MTPA: $i_d = \frac{\psi_m}{2\Delta L} - \sqrt{\left(\frac{\psi_m}{2\Delta L}\right)^2 + i_q^2}$,
+$\Delta L = L_q - L_d$.}
+\label{fig:blok}
+\end{figure}
+\end{landscape}
+
+\section{Parametreler}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lll}
+\toprule
+Parametre & Sembol & Değer \\
+\midrule
+Stator direnci        & $R_s$     & 3,1 $\Omega$ \\
+$d$-ekseni endüktansı & $L_d$     & 15,7 mH \\
+$q$-ekseni endüktansı & $L_q$     & 19,7 mH \\
+Mıknatıs akısı        & $\psi_m$  & 99 mWb \\
+Kutup çifti sayısı    & $p$       & 4 \\
+Eylemsizlik momenti   & $J$       & $1{,}4 \cdot 10^{-3}$ kg\,m$^2$ \\
+Viskoz sürtünme       & $B$       & $5 \cdot 10^{-5}$ N\,m\,s/rad \\
+\bottomrule
+\end{tabular}
+\caption{Motor (IPMSM) parametreleri.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+Parametre & Değer \\
+\midrule
+DC bara gerilimi $V_{dc}$       & 310 V (ideal kaynak) \\
+Köprü                           & İdeal üç fazlı, anahtarlama fonksiyonu, ölü zaman yok \\
+Modülasyon                      & Min-max sıfır dizi eklemeli taşıyıcı PWM (SVPWM eşdeğeri) \\
+Anahtarlama frekansı            & 20 kHz, simetrik üçgen taşıyıcı \\
+Doğrusal bölge sınırı           & $V_{dc}/\sqrt{3} = 179$ V tepe (faz) \\
+\bottomrule
+\end{tabular}
+\caption{Evirici ve PWM.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+Parametre & Değer \\
+\midrule
+Örnekleme saati              & 40 kHz ($T = 25$ \textmu s), PWM periyodu başına 2 örnek \\
+Hız PI                       & $K_p = 0{,}1727$ A\,s/rad, $K_i = 6{,}108$ A/rad \\
+Hız PI çıkış sınırı          & $i_{q,\mathrm{cmd}} \in [-10, 10]$ A (integratör sınırsız) \\
+$d$-ekseni akım PI           & $K_p = 99{,}21$ V/A, $K_i = 18849{,}5$ V/(A\,s) \\
+$q$-ekseni akım PI           & $K_p = 121{,}96$ V/A, $K_i = 18849{,}5$ V/(A\,s) \\
+$q$ integratör sınırı        & $|\int e_q\,dt| \le 310$ A\,s (kodda; $K_i$ ile çarpılınca etkisiz) \\
+MTPA                         & $i_{d,\mathrm{ref}} = \frac{\psi_m}{2\Delta L} - \sqrt{\left(\frac{\psi_m}{2\Delta L}\right)^2 + i_{q,\mathrm{cmd}}^2}$, $\Delta L = L_q - L_d$ \\
+Gerilim ölçekleme            & $r_x = v_x^* / (V_{dc}/2)$ \\
+\bottomrule
+\end{tabular}
+\caption{Kontrolcü. Akım PI kazançları eski motor için $K_i/K_p = R_s/L$
+olacak şekilde seçilmiştir; yeni parametrelerle $K_i/K_p = 190{,}0$ / $154{,}6$~s$^{-1}$,
+$R_s/L = 197{,}5$ / $157{,}4$~s$^{-1}$ ($d$ / $q$), yani kutup-sıfır götürmesi
+yaklaşıktır (\%4 / \%2 fark).}
+\end{table}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+Olay / ayar & Değer \\
+\midrule
+Hız referansı   & 0--100 ms: $0 \to 314$ rad/s (3000 rpm) rampa, sonra sabit \\
+Yük torku       & 0--200 ms: 0; 200--250 ms: $3 \cdot \tfrac{1}{2}\left(1 - \cos \pi x\right)$ N\,m, \\
+                & $x = (t - 200\ \mathrm{ms})/50\ \mathrm{ms}$; 250 ms sonrası: 3 N\,m \\
+Simülasyon süresi & 500 ms \\
+Çözücü          & \texttt{ndf2}, en büyük adım 1 \textmu s, \texttt{.zcd} açık \\
+\bottomrule
+\end{tabular}
+\caption{Simülasyon senaryosu.}
+\end{table}
+
+\section{Sonuçlar}
+
+Koşu 719\,056 zaman adımı sürdü. Ortalamalar zamana göre ağırlıklıdır
+(değişken adım); güç dengesi 400--500~ms penceresinde
+$P_{\mathrm{bara}} = V_{dc} \cdot \overline{-I(\mathrm{vbus})}$,
+$P_{\mathrm{mil}} = \overline{T_{em}\,\omega}$,
+$P_{\mathrm{Cu}} = 1{,}5\,R_s\,\overline{(i_d^2 + i_q^2)}$ ile hesaplanmıştır.
+Başlık değerleri \texttt{foc.hvr} açıklamasındaki ``Expected result''
+bölümündendir: eski motor parametreleri ($R_s = 3$~$\Omega$,
+$L_d = 15{,}79$~mH, $L_q = 19{,}41$~mH, $\psi_m = 95{,}5$~mWb), saatsiz
+kontrolcü ve 200~ms'de sert 3~N\,m yük basamağı için verilmişlerdir; bu
+yüzden doğrudan karşılaştırılamaz, yalnızca yön gösterir.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}p{5.4cm}p{4.8cm}p{4.8cm}@{}}
+\toprule
+Büyüklük & Ölçülen & Başlık (eski) \\
+\midrule
+Rampada en büyük hız gecikmesi        & 27,0 rad/s @ 20,2 ms & 27,4 rad/s @ 20 ms \\
+Rampada $i_q$ tepe                    & 8,20 A @ 38,8 ms     & 8,6 A \\
+Rampaya yetişme                       & yetişmiyor; en küçük fark 0,33 rad/s @ 90 ms & 85 ms \\
+30--95 ms ortalama $i_q$ / $i_d$      & 7,61 A / $-2{,}06$ A & 7,94 A / $-2{,}12$ A \\
+30--95 ms ortalama $T_{em}$           & 4,90 N\,m            & 4,92 N\,m \\
+Rampa sonu tepe hız                   & 342,4 rad/s @ 120,4 ms (\%9,0) & 343,0 rad/s @ 120 ms (\%9,2) \\
+$\pm 1{,}5$ rad/s bandına dönüş       & 178 ms               & 180 ms \\
+Frenlemede en küçük $i_q$ / bara akımı (1 ms ort.) & $-1{,}54$ A / $-0{,}93$ A & işaret değiştirir \\
+Yük geçişinde en düşük hız            & 297,8 rad/s @ 249,6 ms ($-16{,}2$) & 294,0 rad/s @ 220 ms ($-20$), sert basamak \\
+$\pm 0{,}5$ rad/s bandına dönüş       & 312 ms               & 322 ms (sert basamak) \\
+400--500 ms ortalama $\omega$         & 314,00 rad/s         & 314,00 rad/s \\
+400--500 ms ortalama $i_q$ / $i_d$    & 4,89 A / $-0{,}93$ A & 5,08 A / $-0{,}95$ A \\
+MTPA $i_d$ ($i_q$ ortalamasından)     & $-0{,}93$ A          & $-1{,}00$ A \\
+400--500 ms ortalama $T_{em}$         & 3,015 N\,m           & 3,02 N\,m \\
+Bara gücü                             & 1062,6 W             & 1068,6 W \\
+Mil gücü $T_{em}\,\omega$             & 946,8 W              & 947,0 W \\
+Bakır kaybı                           & 115,3 W              & 120,2 W \\
+Denge artığı (bara $-$ mil $-$ bakır) & 0,4 W                & 1,4 W \\
+$i_q$ dalgalanması (400--500 ms, tepe-tepe) & 0,10 A         & 0,11 A \\
+\bottomrule
+\end{tabular}
+\caption{Ölçülen temel büyüklükler (40~kHz saatli kontrolcü, yumuşak yük
+geçişi) ve \texttt{foc.hvr} başlığındaki eski değerler.}
+\label{tab:sonuc}
+\end{table}
+
+\paragraph{Gerilim sınırı.} Bu motor parametreleriyle rampanın sonunda
+gereken faz gerilimi doğrusal sınırı aşar. Modülatör
+girişleri ($r_a, r_b, r_c$) ek olarak kaydedilerek yapılan ayrı bir koşuda
+$(\max r - \min r)/2 > 1$ (min-max SVPWM doğrusal sınırı) 83--107~ms
+aralığında sağlanır ve oran 3,4'e kadar çıkar: modülatör doyar, sınırsız akım
+PI çıkışları şişer (windup), $i_q$ ve $T_{em}$'deki dalgalanma (Şekil~\ref{fig:dq},
+\ref{fig:tork}) buradan gelir. Yük geçişinden sonra 263--289~ms arasında hafif
+bir aşım daha vardır (en çok 1,02). Kararlı halde (400--500~ms) gereken
+gerilim yaklaşık 173~V ile 179~V sınırının \%97'sindedir; 314~rad/s'de
+gerilim payı çok azdır.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/foc/foc_genel.png}
+\caption{Genel görünüm: hız, dq akımları, tork ve DC bara akımı (ortak zaman
+ekseni).}
+\label{fig:genel}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/foc/foc_hiz.png}
+\caption{Rotor hızı $\omega$ ve referans $\omega_{\mathrm{ref}}$. Rampa
+sonunda \%9 aşım (hız PI integratörü boşalır); 200--250~ms yük geçişinde
+297,8~rad/s'ye iniş.}
+\label{fig:hiz}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/foc/foc_dq_akim.png}
+\caption{$i_d$ ve $i_q$. Tork istendikçe MTPA $i_d$'yi negatife çeker;
+83--107~ms arasındaki dalgalanma gerilim doyumudur.}
+\label{fig:dq}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/foc/foc_tork.png}
+\caption{Elektromanyetik tork $T_{em}$ ve simülasyondaki yük torku
+(\texttt{main.t\_load}, 200--250~ms yükseltilmiş kosinüs). Kararlı halde
+$T_{em} = 3{,}015$~N\,m = yük + $B\omega$.}
+\label{fig:tork}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/foc/foc_bara_akimi.png}
+\caption{DC bara akımı $-I(\mathrm{vbus})$: ham (20~kHz kıyılmış) ve 1~ms
+kayan ortalama. Rampa sonrası frenlemede ortalama negatiftir (enerji baraya
+döner); kararlı halde 3,43~A.}
+\label{fig:bara}
+\end{figure}
+
+\end{document}

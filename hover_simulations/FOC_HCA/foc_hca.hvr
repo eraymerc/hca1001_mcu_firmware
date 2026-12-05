@@ -1,0 +1,72 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  HVR Testbench — IPMSM FOC speed drive with a Harmonic Control Array (HCA)
+//  compensating inverter dead time.  Deck: HCA ON.
+//  (foc_hca_off.hvr is the same drive with hca_on = 0; both decks instantiate
+//  the one Drive module in model/drive.hvr, so the conditions are identical.)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+//  Port of the MATLAB/Simulink project "old matlab/ipmsm_foc_hca"
+//  (models/foc_hca_simulink.slx + scripts/foc_hca.m) onto our hardware:
+//  310 V bus, 20 kHz PWM, controller on the 40 kHz `mcu` clock (the
+//  firmware's ADC-triggered ISR), 1.5 µs dead time. The HCA itself is the
+//  firmware's C library (hca_lib.c, single-phase STM32 project), called
+//  through hca_wrapper.hpp/.cpp with `importc` + `extern func`.
+//
+//      ω_ref ─► Speed PI ─► MTPA ─► id*, iq* ─► dq current PIs + decoupling
+//                  ▲                                        │ vd, vq
+//                  ω                                    Park⁻¹ (θe)
+//                  │                                        │ vα, vβ
+//                  │      −iα ─► HCA α (5th, 7th) ─► uα ──► +
+//                  │      −iβ ─► HCA β (5th, 7th) ─► uβ ──► +
+//                  │                                        │
+//                  │                                   Clarke⁻¹, /(Vdc/2)
+//                  │                                        ▼
+//               IPMSM ◄─ switched 3-ph bridge ◄─ DeadTime 1.5 µs ◄─ 20 kHz min-max SVPWM
+//                  │       (Ron/Roff + diodes)      (×3 legs)
+//                shaft ── load torque
+//
+//  Motor (= MATLAB "Case 1" = SIMS/FOC/foc.hvr): Rs 3.1 Ω, Ld 15.7 mH,
+//  Lq 19.7 mH, ψm 99 mWb, p 4, J 1.4e-3 kg·m², B 50 µN·m·s/rad.
+//
+//  ── The run ─────────────────────────────────────────────────────────────────
+//      0 – 100 ms    ω_ref ramps 0 → 50π rad/s (1500 rpm, fe = 100 Hz exactly)
+//      150 – 200 ms  3 N·m load ramps on (raised cosine)
+//      250 ms        HCA allowed; MATLAB's enable logic (ω_ref final and
+//                    |speed error| ≤ 100 rpm for 50 ms) then ramps hca_ctl
+//                    0 → 1 at 20 /s, i.e. 300 – 350 ms
+//      600 – 700 ms  steady-state window for the FFT / ripple metrics
+//                    (10 fundamental periods)
+//
+//  1500 rpm rather than MATLAB's 3000 rpm: at 3000 rpm and 3 N·m the dq
+//  voltage the motor needs is ~177 V against the 179 V (Vdc/√3) linear limit,
+//  before the ~12 V the dead time takes away — the modulator would clip and
+//  the comparison would be about over-modulation, not dead time. The HCA
+//  window (fs/fe = 400 samples) has to be a whole number of samples, which is
+//  why ω_ref is exactly 50π.
+//
+//  ── Cost ────────────────────────────────────────────────────────────────────
+//  2 µs ceiling (see SIMS/FOC/foc.hvr: < 0.1 rad/s, < 0.15 A against 1 µs),
+//  .zcd for the carrier edges, the dead-time turn-ons are time breakpoints.
+//  About 1.1 M steps; each .save column is ~15 MB of CSV.
+
+.save(main.drv.omega, main.drv.omega_ref, main.drv.w_dev,
+      main.drv.motor_i_d, main.drv.motor_i_q, main.drv.id_ref, main.drv.iq_ref,
+      main.drv.torque_em, main.drv.t_load,
+      main.drv.motor_pmsm.m.i_a, main.drv.motor_pmsm.m.i_b, main.drv.motor_pmsm.m.i_c,
+      main.drv.hca_alpha, main.drv.hca_beta, main.drv.hca_ctl,
+      main.drv.u5_mag, main.drv.u7_mag, main.drv.e5_mag, main.drv.e7_mag,
+      main.drv.hca_n_calls, main.drv.hca_n_repeats);
+
+.tran(0, 700m, 2u);
+.solver(ndf2);
+.zcd;
+// controller sample clock: 40 kHz = twice per 20 kHz PWM period (peak and valley)
+.clock(mcu, 25u);
+
+from "./model" import Drive;
+
+module main<>()[]
+{
+    //                hca_on  ω_final [rad/s]        fe [Hz]
+    module drv = Drive<1,     157.07963267948966,    100>()[];
+}

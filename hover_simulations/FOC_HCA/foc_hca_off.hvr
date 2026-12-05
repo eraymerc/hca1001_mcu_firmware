@@ -1,0 +1,34 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  HVR Testbench — IPMSM FOC speed drive with a Harmonic Control Array (HCA)
+//  compensating inverter dead time.  Deck: HCA OFF (baseline).
+//  Identical to foc_hca.hvr except hca_on = 0: the HCA library is still
+//  called every tick, but hca_ctl stays 0, so its input and output are zero.
+//  See foc_hca.hvr for the full description.
+// ─────────────────────────────────────────────────────────────────────────────
+//
+//  ── Cost ────────────────────────────────────────────────────────────────────
+//  2 µs ceiling (see SIMS/FOC/foc.hvr: < 0.1 rad/s, < 0.15 A against 1 µs),
+//  .zcd for the carrier edges, the dead-time turn-ons are time breakpoints.
+//  About 1.1 M steps; each .save column is ~15 MB of CSV.
+
+.save(main.drv.omega, main.drv.omega_ref, main.drv.w_dev,
+      main.drv.motor_i_d, main.drv.motor_i_q, main.drv.id_ref, main.drv.iq_ref,
+      main.drv.torque_em, main.drv.t_load,
+      main.drv.motor_pmsm.m.i_a, main.drv.motor_pmsm.m.i_b, main.drv.motor_pmsm.m.i_c,
+      main.drv.hca_alpha, main.drv.hca_beta, main.drv.hca_ctl,
+      main.drv.u5_mag, main.drv.u7_mag, main.drv.e5_mag, main.drv.e7_mag,
+      main.drv.hca_n_calls, main.drv.hca_n_repeats);
+
+.tran(0, 700m, 2u);
+.solver(ndf2);
+.zcd;
+// controller sample clock: 40 kHz = twice per 20 kHz PWM period (peak and valley)
+.clock(mcu, 25u);
+
+from "./model" import Drive;
+
+module main<>()[]
+{
+    //                hca_on  ω_final [rad/s]        fe [Hz]
+    module drv = Drive<0,     157.07963267948966,    100>()[];
+}

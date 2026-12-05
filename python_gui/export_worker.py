@@ -1,38 +1,87 @@
-"""Background CSV export. Writing up to MAX_SESSION_SAMPLES (2,000,000) rows
-synchronously on the GUI thread would freeze the UI for a noticeable time,
-so this runs on its own QThread. Only touches plain Python data (no GUI
-objects), so it's safe to run off the GUI thread.
+"""Background CSV export. A full 10-minute session is 24,000,000 rows, which
+takes tens of seconds to format, so this runs on its own QThread and reports
+progress. Only touches numpy arrays (no GUI objects), so it's safe to run
+off the GUI thread.
+
+The arrays passed in are SessionStore.snapshot() views: rows [:n] of an
+append-only buffer that the GUI thread never rewrites while an export is
+running (Clear Capture is disabled meanwhile), so no copy is needed.
 """
 
-import csv
-
+import numpy as np
 from PyQt5.QtCore import QThread, pyqtSignal
+
+from protocol import CURRENT_LSB_A, SAMPLE_RATE_HZ, SAMPLES_PER_FRAME
+
+CHUNK_FRAMES = 25_000          # 200,000 rows per formatting/write chunk
+
+
+def write_csv(path, seq, samples, columns, header_labels, progress_cb=None, cancelled=None):
+    """Write the capture to `path`.
+
+    seq:      uint32 array, one entry per frame
+    samples:  int16 array (len(seq) * 8, 3), raw mA
+    columns:  which sample columns (0=Ia, 1=Ib, 2=Ic) to write
+    Columns written: seq, sample, t_s, then one amps column per entry in
+    `columns`. `sample` is the running index of received samples since the
+    capture started and t_s = sample / 40000; dropped frames are therefore
+    NOT represented as time gaps -- look for jumps in `seq` for that.
+    Returns the number of data rows written.
+    """
+    n_frames = len(seq)
+    fmt = "%d,%d,%.6f" + ",%.3f" * len(columns) + "\n"
+    rows_written = 0
+    with open(path, "w", newline="") as f:
+        f.write(",".join(["seq", "sample", "t_s"] + list(header_labels)) + "\n")
+        for f0 in range(0, n_frames, CHUNK_FRAMES):
+            if cancelled is not None and cancelled():
+                break
+            f1 = min(f0 + CHUNK_FRAMES, n_frames)
+            s0, s1 = f0 * SAMPLES_PER_FRAME, f1 * SAMPLES_PER_FRAME
+            idx = np.arange(s0, s1, dtype=np.int64)
+            cols = [
+                np.repeat(seq[f0:f1].astype(np.int64), SAMPLES_PER_FRAME),
+                idx,
+                idx / SAMPLE_RATE_HZ,
+            ]
+            for c in columns:
+                cols.append(samples[s0:s1, c] * CURRENT_LSB_A)
+            # zip(*tolist()) + %-format is ~3x faster than csv.writer per row
+            rows = zip(*(c.tolist() for c in cols))
+            f.write("".join(fmt % r for r in rows))
+            rows_written += s1 - s0
+            if progress_cb is not None:
+                progress_cb(int(100 * f1 / max(1, n_frames)))
+    return rows_written
 
 
 class CsvExportWorker(QThread):
     finished_ok = pyqtSignal(str, int)  # path, row count
     failed = pyqtSignal(str)
+    progress = pyqtSignal(int)          # percent
 
-    def __init__(self, path, header, records, col_indices, parent=None):
+    def __init__(self, path, seq, samples, columns, header_labels, parent=None):
         super().__init__(parent)
         self._path = path
-        self._header = header
-        # `records` should be a snapshot (e.g. list(session_records)) taken on
-        # the GUI thread before starting this worker, so we never iterate a
-        # list that the GUI thread is concurrently appending to.
-        self._records = records
-        # Indices into each record tuple, in the same order as `header`.
-        self._col_indices = col_indices
+        self._seq = seq
+        self._samples = samples
+        self._columns = list(columns)
+        self._header_labels = list(header_labels)
+        self._last_pct = -1
+
+    def _on_progress(self, pct):
+        if pct != self._last_pct:
+            self._last_pct = pct
+            self.progress.emit(pct)
 
     def run(self):
         try:
-            with open(self._path, "w", newline="") as f:
-                writer = csv.writer(f)
-                writer.writerow(self._header)
-                for rec in self._records:
-                    writer.writerow([rec[i] for i in self._col_indices])
+            rows = write_csv(
+                self._path, self._seq, self._samples, self._columns,
+                self._header_labels, progress_cb=self._on_progress,
+            )
         except OSError as exc:
             self.failed.emit(str(exc))
             return
 
-        self.finished_ok.emit(self._path, len(self._records))
+        self.finished_ok.emit(self._path, rows)

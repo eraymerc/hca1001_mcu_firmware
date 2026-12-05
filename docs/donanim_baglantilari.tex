@@ -1,0 +1,84 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[turkish]{babel}
+\usepackage{textcomp}
+\usepackage{booktabs}
+\usepackage[margin=2.5cm]{geometry}
+
+\title{Üç Fazlı Motor Sürücü -- Donanım Bağlantıları}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{PWM}
+
+\begin{tabular}{ll}
+\toprule
+Parametre & Değer \\
+\midrule
+Anahtarlama frekansı & 20 kHz \\
+Dead time & 1,5 \textmu s \\
+\bottomrule
+\end{tabular}
+
+\section{Akım Sensörleri}
+
+\begin{itemize}
+  \item Her faz için bir adet LEM LESR 25-NP (toplam 3 adet).
+  \item Primerden 2 tur geçirilir.
+  \item Hassasiyet: 50 mV/A.
+  \item Merkez (sıfır akım) gerilimi: 1,65 V.
+\end{itemize}
+
+\section{ADC Bağlantıları}
+
+\begin{tabular}{llll}
+\toprule
+ADC & Kanal & Pin & Bağlantı \\
+\midrule
+ADC1 & IN1 & PA0  & Faz A akım sensörü (LEM) çıkışı \\
+ADC2 & IN2 & PA1  & Faz B akım sensörü (LEM) çıkışı \\
+ADC3 & IN5 & PB13 & Faz C akım sensörü (LEM) çıkışı \\
+ADC4 & IN3 & PB12 & VREF hattı (1,65 V) \\
+\bottomrule
+\end{tabular}
+
+\section{Bağlantı Adımları}
+
+\begin{enumerate}
+  \item Laboratuvar güç kaynağı 1,65 V'a ayarlanır.
+  \item Kaynağın (+) ucu VREF hattına, oradan da üç LEM sensörünün REF pinine
+        doğrudan bağlanır.
+  \item VREF hattı ile GND arasına 220 $\Omega$ direnç bağlanır.
+  \item Kaynağın (--) ucu GND'ye bağlanır.
+  \item LEM sensörlerinin çıkışları ADC pinlerine (PA0, PA1, PB13) doğrudan
+        bağlanır.
+  \item VREF hattı PB12 pinine jumper ile doğrudan bağlanır.
+\end{enumerate}
+
+\section{Güvenlik Özellikleri}
+
+\begin{enumerate}
+  \item Açılışta PWM çıkışları kapalıdır (MOE = 0). Motor yalnızca GUI'den
+        başlatma komutu (MOTOR\_START) gönderildiğinde çalışır.
+  \item Başlatma komutunda önce akım ofsetleri ölçülür, ardından çıkışlar
+        açılır.
+  \item Aşırı akım koruması (yazılım): $|I_a|$, $|I_b|$ veya $|I_c|$ 25 A'i
+        aşarsa çıkışlar anında kapanır ve motor hata durumuna geçer. Hata,
+        GUI'den ``Hatayı Temizle'' ile temizlenir.
+  \item Acil durdurma (E\_STOP): çıkışlar anında kapanır.
+  \item Durdurma (MOTOR\_STOP): hız rampa ile sıfıra indirilir, ardından
+        çıkışlar kapanır.
+  \item Motor durmuş veya hata durumundayken çıkışlar her kontrol döngüsünde
+        kapalı tutulur.
+  \item NMI, HardFault, MemManage, BusFault, UsageFault ve Error\_Handler
+        durumlarında çıkışlar kapatılır.
+  \item Kontrol kesmesi 25 \textmu s'yi aşarsa veya ADC sonuçları hazır
+        değilse uyarı bayrağı kalkar (motor durdurulmaz).
+\end{enumerate}
+
+\end{document}

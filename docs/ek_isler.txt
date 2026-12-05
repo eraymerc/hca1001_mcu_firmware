@@ -1,0 +1,23 @@
+EK İŞLER — şimdilik ertelenenler
+================================
+
+Donanım koruması
+----------------
+1. Aşırı akım için donanım kesmesi (TIM8 BKIN / BKIN2)
+   - Şu an aşırı akım koruması yalnızca yazılımda (ADC kesmesinde, ±25 A).
+     ADC kesmesi takılır veya durursa MOE'yi kapatan bir şey yok.
+   - Plan: dahili COMP + DAC ile her faz akımı için eşik, COMP çıkışı TIM8
+     BKIN2'ye → PWM çıkışları donanımda, yazılımdan bağımsız kapanır.
+   - Çift yönlü akım için her faza iki eşik (pozitif / negatif) gerekir;
+     COMP girişlerinin hangi pinlere bağlanabildiği (PA0, PA1, PB13 ...)
+     kontrol edilmeli.
+
+2. Bağımsız watchdog (IWDG)
+   - Ana döngü veya ADC kesmesi kilitlenirse kartı resetler.
+   - Reset sonrası PWM çıkışları kapalı başlar (MOE=0), motor GUI'den
+     komut gelmeden çalışmaz.
+
+3. HSE (kristal) arızası sonrası açılış
+   - CSS sonrası kart resetleniyor; HSE hâlâ çalışmıyorsa SystemClock_Config
+     başarısız olur ve kart Error_Handler'da (çıkışlar kapalı) bekler.
+   - İleride: HSI tabanlı yedek saat ile açılıp GUI'ye hata bildirmek.

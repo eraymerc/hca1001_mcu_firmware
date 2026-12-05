@@ -47,7 +47,27 @@ QPushButton#dangerButton {
 QPushButton#dangerButton:hover {
     background-color: #6e2b2b;
 }
-QComboBox, QLineEdit {
+QPushButton#estopButton {
+    background-color: #b00000;
+    border: 2px solid #ff4040;
+    border-radius: 6px;
+    color: #ffffff;
+    font-size: 15pt;
+    font-weight: 800;
+    padding: 8px 18px;
+}
+QPushButton#estopButton:hover {
+    background-color: #d00000;
+}
+QPushButton#estopButton:pressed {
+    background-color: #ff2020;
+}
+QPushButton#estopButton:disabled {
+    background-color: #3a1a1a;
+    border-color: #5a2a2a;
+    color: #8a6a6a;
+}
+QComboBox, QLineEdit, QDoubleSpinBox {
     background-color: #2a2a2a;
     border: 1px solid #454545;
     border-radius: 4px;
@@ -68,6 +88,10 @@ QLabel#statusLabelOk {
     color: #6fe08a;
     font-weight: 600;
 }
+QLabel#statusLabelWarn {
+    color: #ffd060;
+    font-weight: 600;
+}
 QLabel#statusLabelError {
     color: #ff8080;
     font-weight: 600;
@@ -75,6 +99,12 @@ QLabel#statusLabelError {
 QLabel#statsLabel {
     color: #9fd3ff;
     font-family: monospace;
+}
+QPlainTextEdit#cmdLog {
+    background-color: #161616;
+    border: 1px solid #3a3a3a;
+    font-family: monospace;
+    font-size: 9.5pt;
 }
 QStatusBar {
     background-color: #181818;

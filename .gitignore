@@ -1,0 +1,12 @@
+# Firmware build output
+build/
+
+# Hover toolchain (binary, runtime, prebuilt library) — fetched separately
+hover_simulations/hover_v0.9.0/
+
+# Simulink generated artifacts
+**/slprj/
+*.slxc
+
+# Python bytecode
+__pycache__/

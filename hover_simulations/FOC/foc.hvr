@@ -12,7 +12,7 @@
 //  Lq = 19.7 mH, flux_m = 99 mWb, J = 1.4e-3 kg·m², B = 50 µN·m·s/rad) is
 //  run up from standstill to 314 rad/s (3000 rpm) and then loaded. The
 //  controller is the textbook cascade, every block a digital module that runs
-//  once per tick of the 40 kHz `mcu` clock (the PWM comparator and the load
+//  once per tick of the 30 kHz `mcu` clock (the PWM comparator and the load
 //  ramp stay unclocked, evaluated every solver step):
 //
 //      ω_ref ─► Speed PI ─► iq_cmd ─► MTPA ─► id_ref, iq_ref
@@ -22,7 +22,7 @@
 //                  │                                   │
 //                  │                          inverse Park/Clarke
 //                  │                                   ▼
-//               IPMSM ◄── bridge, 310 V bus ◄── 20 kHz SVPWM ◄── va*, vb*, vc*
+//               IPMSM ◄── bridge, 310 V bus ◄── 15 kHz SVPWM ◄── va*, vb*, vc*
 //                  │
 //                shaft ── load torque (current source, N·m)
 //
@@ -42,7 +42,7 @@
 //    - The phase references, in volts, are scaled by Vdc/2 to the ±1 the
 //      modulator works in. Spwm3MinMax adds the min-max zero sequence (the
 //      carrier-based equivalent of space-vector PWM) and compares them with a
-//      20 kHz triangle; IdealThreePhaseBridge puts each phase on the 310 V
+//      15 kHz triangle; IdealThreePhaseBridge puts each phase on the 310 V
 //      bus or on ground, and draws the chopped bus current from the source
 //      (main.vbus) so that bus power equals motor power at every instant.
 //      Each leg's average is Vdc/2 plus its reference; the Vdc/2 is common
@@ -65,7 +65,7 @@
 //  Plot main.omega against main.omega_ref, and main.motor_i_d with
 //  main.motor_i_q: id goes negative exactly when torque is asked for, which
 //  is MTPA at work. main.torque_em is the electromagnetic torque, and
-//  −I(main.vbus) the current the bus delivers — chopped at 20 kHz, and
+//  −I(main.vbus) the current the bus delivers — chopped at 15 kHz, and
 //  negative while the motor brakes after the ramp. The phase
 //  currents are locals of the motor model: add main.motor_pmsm.m.i_a (and
 //  .i_b, .i_c) to .save to see them.
@@ -73,9 +73,10 @@
 //  ── Expected result ─────────────────────────────────────────────────────────
 //  (The numbers below are from the original motor — Rs = 3 Ohm, Ld = 15.79 mH,
 //  Lq = 19.41 mH, flux_m = 95.5 mWb — and will differ slightly now. They are
-//  also from the unclocked model, whose controller ran every solver step
-//  rather than on the 40 kHz `mcu` clock, and the "Load step" numbers are
-//  for the original hard 3 N·m step at 200 ms, not the smooth ramp-in.)
+//  also from the unclocked model with a 20 kHz PWM, whose controller ran
+//  every solver step rather than on the 30 kHz `mcu` clock, and the "Load
+//  step" numbers are for the original hard 3 N·m step at 200 ms, not the
+//  smooth ramp-in.)
 //
 //  Accelerating J at 3140 rad/s² takes 4.40 N·m. The speed PI starts from
 //  an empty integrator, so the speed lags the ramp by up to 27.4 rad/s (at
@@ -102,7 +103,7 @@
 //
 //  ── Cost ────────────────────────────────────────────────────────────────────
 //
-//  A 20 kHz PWM resolved at a 1 µs ceiling, with .zcd placing every edge, is
+//  A 15 kHz PWM resolved at a 1 µs ceiling, with .zcd placing every edge, is
 //  well over a million steps per simulated second, and every step is a CSV
 //  row: this run is ~700k steps, ~26 s native and a ~65 MB CSV — a slow deck
 //  in the browser. The mechanical time constants are tens of ms, so the speed
@@ -119,8 +120,9 @@
 .tran(0, 500m, 1u);
 .solver(ndf2);
 .zcd;          // places every PWM edge and the load ramp's start exactly
-// controller sample clock: 40 kHz = twice per 20 kHz PWM period (peak and valley), like the firmware's ADC-triggered ISR
-.clock(mcu, 25u);
+// controller sample clock: 30 kHz = twice per 15 kHz PWM period (peak and valley), like the firmware's ADC-triggered ISR
+// (period 1/30000 s, written as the double nearest to it: .clock takes only a numeric literal)
+.clock(mcu, 3.3333333333333335e-5);
 
 from <math> import sin, cos;
 from <electromechanical> import IPMSM;
@@ -298,7 +300,7 @@ module main<>()[]
 
     // ── Power stage ── references → scaling → modulator.
     module scale = VoltsToRef<310>(ref_a, ref_b, ref_c, rn_a, rn_b, rn_c)[] @mcu;
-    module pwm = Spwm3MinMax<20k>(rn_a, rn_b, rn_c, s_a, s_b, s_c)[];
+    module pwm = Spwm3MinMax<15k>(rn_a, rn_b, rn_c, s_a, s_b, s_c)[];
 
     voltage_source vbus<310>() [dc_p, gnd];     // 310 V DC bus, ideal
     module inverter = IdealThreePhaseBridge<>(s_a, s_b, s_c)[dc_p, gnd, va, vb, vc];

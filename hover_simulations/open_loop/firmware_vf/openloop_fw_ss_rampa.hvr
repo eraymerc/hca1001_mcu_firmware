@@ -1,0 +1,42 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  openloop_fw_ss_rampa.hvr — our IGBT inverter + firmware V/f, 1500 rpm, slow load
+//  ramp 0 → 2 N·m over 2 s.  Deck B (dyno start). Same model as openloop_fw.hvr
+//  (model/vf_drive.hvr): firmware V/f, 15 kHz, 2 µs dead time, 30 kHz control.
+//
+//  The firmware cannot start the motor through 2 µs of dead time
+//  (openloop_fw.hvr), so here a test-bench dyno in speed mode turns the rotor
+//  along the firmware's own ramp and is declutched at 0.70 s; from then on
+//  the V/f drive alone holds the shaft. The control law is unchanged.
+//
+//  ── Timeline ────────────────────────────────────────────────────────────────
+//      0    – 0.30 s   ALIGN (0.1 s at −90°, 0.2 s at 0; no current flows)
+//      0.30 – 0.60 s   RAMP 0 → 1500 rpm at 5000 rpm/s, dyno follows the same ramp
+//      0.70 s          dyno declutched
+//      0.75 – 2.75 s   0 → 2 N·m load, raised cosine over 2 s (finds the slip torque)
+//
+//  Result: the hunting swing grows with the load; δ passes 180° at 1.801 s,
+//  T_load = 1.08 N·m. plot.py takes 200 ms windows (≈ two hunting cycles at 9–10 Hz)
+//  centred at T_load = 0.25 / 0.50 / 0.75 N·m as quasi-static points. The run
+//  continues past the slip (run length was set before the slip torque was
+//  known); plot.py ignores everything after it.
+//
+//  Cost: ~1–2 M steps per simulated second at the 2 µs ceiling.
+
+.save(main.drv.omega, main.drv.w_dev, main.drv.speed_applied, main.drv.delta_deg, main.drv.motor_st,
+      main.drv.motor_i_d, main.drv.motor_i_q, main.drv.torque_em, main.drv.t_load, main.drv.t_dyno,
+      main.drv.motor_pmsm.m.i_a, main.drv.motor_pmsm.m.i_b, main.drv.motor_pmsm.m.i_c,
+      main.drv.van, main.drv.vbn, main.drv.i_bus,
+      main.drv.theta_cmd, main.drv.theta_e, main.drv.v_amp, main.drv.m_a);
+
+.tran(0, 3.0, 2u);
+.solver(ndf2);
+.zcd;
+.clock(mcu, 33.333333333333333u);
+
+from "./model" import Drive;
+
+module main<>()[]
+{
+    //                T_al1 T_al2 rpm   rpm/s  T_load t_load t_rise t_dead dyno t_rel
+    module drv = Drive<0.1, 0.2,  1500, 5000,  2.0,   0.75,  2.0,   2u,    1,   0.70>()[];
+}

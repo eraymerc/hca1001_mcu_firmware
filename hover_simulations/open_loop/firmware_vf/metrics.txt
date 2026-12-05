@@ -1,0 +1,142 @@
+==============================================================================================================
+Bizim IGBT inverter + firmware V/f (CONTROL_TYPE_OPENLOOP) — bizim IGBT inverter + firmware V/f: 310 V, 15 kHz, 2 µs ölü zaman, 30 kHz kontrol
+Ölü zaman: ΔV_bacak = Vdc·td·fsw = 9.30 V; faz temel bileşeninde (4/π)·ΔV = 11.84 V; DC hizalama vektöründe (+V, −V/2, −V/2) faz A'da (4/3)·ΔV = 12.40 V > V_ALIGN = 10 V
+Format: aralıklar min..medyan..maks
+==============================================================================================================
+[A] openloop_fw.hvr — duruştan kalkış (hizalama 0.1 + 0.2 s, rampa 400 rpm/s), 2 µs ölü zaman
+    3775078 satır, t_son = 1.600 s
+    hizalama 1 (θ=−90°) : max|i|     0.62 mA, ort i_d +0.0000 A, rotor   -0.21..  +0.00 rpm, ort T_em -0.00023 N·m
+    hizalama 2 (θ=0)    : max|i|     0.62 mA, ort i_d +0.0002 A, rotor   -0.21..  -0.20 rpm, ort T_em +0.00000 N·m
+    rampa 0.3–0.85 s    : max|i|     0.62 mA, ort i_d -0.0000 A, rotor   -0.20..  -0.03 rpm, ort T_em +0.00001 N·m
+    rampa 0.85–1.6 s    : max|i|  2309.03 mA, ort i_d -0.0457 A, rotor  -42.89.. +43.53 rpm, ort T_em +0.00123 N·m
+    akım ilk kez 0.1 A'i geçiyor: t = 0.9908 s, hız referansı 276.3 rpm, V komutu 11.55 V, rotor +1.05 rpm
+    son 0.1 s: hız ref 500 rpm, rotor -42.9..+43.5 rpm (ort +3.21), ort T_em -0.0282 N·m, max|i| 2.31 A → kalkış yok
+[A, ölü zamansız ikiz (yalnız tanı)] hizalama sonu i_d = 3.224 A (V_ALIGN/Rs = 3.226 A); son 0.1 s: ref 520 rpm, rotor 500.0 rpm, δ 2.9..3.3° → kalkıyor
+
+[B] openloop_fw_ss_*.hvr — dyno 0.70 s'de bırakılıyor; yük 0.75 s'de başlıyor
+  0 N·m                   : KAYMA — δ 180°'yi t = 3.0479 s'de geçiyor, o an T_yük = 0.000 N·m
+      hız tepe-tepe [rpm], 0.1 s dilimler 0.7 s → kayma: 10 20 14 26 14 12 30 23 35 34 43 45 54 70 90 104 135 173 244 300 367 466 536 241
+  1 N·m (50 ms rampa)     : KAYMA — δ 180°'yi t = 1.0605 s'de geçiyor, o an T_yük = 1.000 N·m
+      hız tepe-tepe [rpm], 0.1 s dilimler 0.7 s → kayma: 76 185 246 251
+  3 N·m (50 ms rampa)     : KAYMA — δ 180°'yi t = 0.8035 s'de geçiyor, o an T_yük = 3.000 N·m
+      hız tepe-tepe [rpm], 0.1 s dilimler 0.7 s → kayma: 360 122
+  0 → 2 N·m / 2 s rampa   : KAYMA — δ 180°'yi t = 1.8007 s'de geçiyor, o an T_yük = 1.080 N·m
+      hız tepe-tepe [rpm], 0.1 s dilimler 0.7 s → kayma: 10 20 39 58 82 112 148 191 244 234 459 19
+  0 N·m avlanma: 0.9–1.9 s'de hız salınımının baskın frekansı 5.00 Hz, genliği 9.1 rpm
+  0 N·m hız tepe-tepe [rpm], 0.25 s dilimler (başlangıç anı: değer): 0.75: 22; 1.00: 26; 1.25: 30; 1.50: 39; 1.75: 54; 2.00: 98; 2.25: 173; 2.50: 332; 2.75: 536; 3.00: 241
+  0 N·m salınım büyüme hızı: ln(hız tepe-tepe) eğimi 0.8–2.8 s = 1.71 1/s (doğrusal ortalama model: ölü zamansız +1.32, ölü zamanlı +5.2 1/s)
+  0 N·m metrik penceresi 1.50–1.90 s (40 temel periyot ≈ 2 avlanma periyodu, 5 Hz'de); karşılaştırma penceresi 1.10–1.50 s. Salınım büyüdüğü için iki pencere farklıdır: durağan değil, yarı-durağan.
+
+── 0 N·m, pencere 1.50–1.90 s (önceki pencere 1.10–1.50 s parantez içinde) ──
+   Boşta akım ölü zaman bandının içinde/kenarında; avlanma akımı periyottan periyoda değişiyor; salınım
+   büyüyor ve 0 N·m'de bile kayma var (yukarıda). Değerler yarı-durağan.
+  temel Î1 0.1015 A (0.0419); periyot periyot Î1 0.023..0.047..1.069 A
+    2. harmonik     1.344 mA (    0.507)
+    3. harmonik     0.640 mA (    0.119)
+    4. harmonik     0.566 mA (    0.110)
+    5. harmonik     5.953 mA (    1.528)
+    7. harmonik     2.392 mA (    1.015)
+   11. harmonik     0.586 mA (    0.337)
+   13. harmonik     0.936 mA (    0.524)
+   17. harmonik     0.193 mA (    0.470)
+   19. harmonik     0.233 mA (    0.127)
+   23. harmonik     0.080 mA (    0.138)
+   25. harmonik     0.125 mA (    0.113)
+  THD(3..13)                6.45 % (4.63 %)
+  THD(2..40)                6.70 % (5.13 %)
+  THD(≤2 kHz)               6.69 % (5.10 %)
+  tüm kutular ≤2 kHz      385.00 % (553.52 %)
+  tork ort +0.0034 N·m; 30 kHz örnek tepe-tepe 0.5633, std 0.0971 N·m; 6·fe 5.29 mN·m, 12·fe 0.78 mN·m
+  hız ort 1498.388 rpm; tepe-tepe 48.00, std 16.411 rpm (30.35 / 9.272); avlanma ≈ 5.4 Hz (4.1 Hz)
+  bakır, faz A formülü 1.5·Rs·ΣÎ_h²: temel 0.0479 W, harmonik 2..40 0.215 mW; I1²(1+THD²) yolu 0.0481 W
+  bakır, üç faz Parseval: toplam Rs·ort(ia²+ib²+ic²) = 0.7597 W = temel 0.0483 (6.4 %) + harmonik 2..40 0.0002 (0.03 %) + ara harmonik/yan bant/DC ≤4.05 kHz 0.7089 (93.3 %) + PWM bandı 0.0023 W (0.31 %)
+  güç: bara 1.70 W, motor girişi 1.21 W, inverter (bara − motor) 0.49 W, P_cu 0.76 W, P_em = T·ω 0.53 W (B·ω² 1.23 W, yük T_yük·ω 0.00 W); motor dengesi giriş − P_cu − P_em = -0.083 W
+  gerilim temeli: kontrolcü 60.50 V, CCR'ye yüklenen 60.50 V (1 tik gecikme -1.20°, beklenen -1.20°), uygulanan 60.34 V (oran 0.997); ΔV1 = uygulanan − CCR = 0.84 V ∠-155.4° (akıma göre)
+  akım fazı: uygulanan gerilime göre +54.4° (cos φ 0.582), komut gerilimine göre +53.7°
+
+── Yavaş yük rampası (0 → 2 N·m, 0.75–2.75 s), yarı-durağan noktalar: her biri 200 ms pencere (20 temel periyot; avlanma frekansı her pencerede ayrıca verilir), merkezi T_yük hedefine ulaşılan an ──
+  T_yük 0.25 N·m (pencere 1.11–1.31 s, pencere ort. T_yük 0.253):
+    T_em ort 0.264 N·m, hız ort 1501.3 rpm (tepe-tepe 112), δ ort 17.1° (tepe-tepe 37°); avlanma ≈ 10.5 Hz (pencerede ≈ 2.1 periyot)
+    Î1 0.886 A; Î5 7.6, Î7 3.5, Î11 1.7, Î13 0.5 mA; THD(3..13) 0.98 %, THD(2..40) 0.99 %, tüm kutular ≤2 kHz 115.0 %
+    tork 30 kHz tepe-tepe 1.025 N·m, std 0.334; 6·fe 4.13, 12·fe 0.97 mN·m
+    bakır, faz A formülü 1.5·Rs·ΣÎ_h²: temel 3.6506 W, harmonik 2..40 0.358 mW; I1²(1+THD²) yolu 3.6509 W
+    bakır, üç faz Parseval: toplam Rs·ort(ia²+ib²+ic²) = 8.4788 W = temel 3.6455 (43.0 %) + harmonik 2..40 0.0004 (0.00 %) + ara harmonik/yan bant/DC ≤4.05 kHz 4.8308 (57.0 %) + PWM bandı 0.0022 W (0.03 %)
+    güç: bara 50.68 W, motor girişi 50.32 W, inverter (bara − motor) 0.36 W, P_cu 8.48 W, P_em = T·ω 41.55 W (B·ω² 1.24 W, yük T_yük·ω 39.77 W); motor dengesi giriş − P_cu − P_em = +0.291 W
+    gerilim temeli: kontrolcü 60.50 V, CCR'ye yüklenen 60.50 V (1 tik gecikme -1.20°, beklenen -1.20°), uygulanan 57.04 V (oran 0.943); ΔV1 = uygulanan − CCR = 7.94 V ∠-153.9° (akıma göre)
+    akım fazı: uygulanan gerilime göre +41.5° (cos φ 0.749), komut gerilimine göre +34.6°
+  T_yük 0.50 N·m (pencere 1.32–1.52 s, pencere ort. T_yük 0.507):
+    T_em ort 0.489 N·m, hız ort 1501.3 rpm (tepe-tepe 191), δ ort 21.3° (tepe-tepe 69°); avlanma ≈ 10.4 Hz (pencerede ≈ 2.1 periyot)
+    Î1 1.500 A; Î5 9.2, Î7 2.7, Î11 0.9, Î13 0.4 mA; THD(3..13) 0.65 %, THD(2..40) 0.77 %, tüm kutular ≤2 kHz 114.3 %
+    tork 30 kHz tepe-tepe 1.586 N·m, std 0.564; 6·fe 7.03, 12·fe 0.72 mN·m
+    bakır, faz A formülü 1.5·Rs·ΣÎ_h²: temel 10.4690 W, harmonik 2..40 0.628 mW; I1²(1+THD²) yolu 10.4696 W
+    bakır, üç faz Parseval: toplam Rs·ort(ia²+ib²+ic²) = 24.1432 W = temel 10.4611 (43.3 %) + harmonik 2..40 0.0007 (0.00 %) + ara harmonik/yan bant/DC ≤4.05 kHz 13.6792 (56.7 %) + PWM bandı 0.0022 W (0.01 %)
+    güç: bara 102.12 W, motor girişi 101.76 W, inverter (bara − motor) 0.35 W, P_cu 24.14 W, P_em = T·ω 77.03 W (B·ω² 1.24 W, yük T_yük·ω 79.64 W); motor dengesi giriş − P_cu − P_em = +0.592 W
+    gerilim temeli: kontrolcü 60.50 V, CCR'ye yüklenen 60.50 V (1 tik gecikme -1.20°, beklenen -1.20°), uygulanan 55.72 V (oran 0.921); ΔV1 = uygulanan − CCR = 5.68 V ∠-167.5° (akıma göre)
+    akım fazı: uygulanan gerilime göre +21.7° (cos φ 0.929), komut gerilimine göre +18.7°
+  T_yük 0.75 N·m (pencere 1.49–1.69 s, pencere ort. T_yük 0.752):
+    T_em ort 0.708 N·m, hız ort 1481.9 rpm (tepe-tepe 274), δ ort 37.5° (tepe-tepe 123°); avlanma ≈ 9.4 Hz (pencerede ≈ 1.9 periyot)
+    Î1 2.950 A; Î5 20.0, Î7 13.4, Î11 5.9, Î13 5.9 mA; THD(3..13) 1.41 %, THD(2..40) 3.07 %, tüm kutular ≤2 kHz 114.9 %
+    tork 30 kHz tepe-tepe 2.091 N·m, std 0.729; 6·fe 8.30, 12·fe 1.76 mN·m
+    bakır, faz A formülü 1.5·Rs·ΣÎ_h²: temel 40.4676 W, harmonik 2..40 38.123 mW; I1²(1+THD²) yolu 40.5057 W
+    bakır, üç faz Parseval: toplam Rs·ort(ia²+ib²+ic²) = 92.8866 W = temel 39.8618 (42.9 %) + harmonik 2..40 0.0511 (0.05 %) + ara harmonik/yan bant/DC ≤4.05 kHz 52.9505 (57.0 %) + PWM bandı 0.0232 W (0.02 %)
+    güç: bara 208.33 W, motor girişi 207.07 W, inverter (bara − motor) 1.26 W, P_cu 92.89 W, P_em = T·ω 109.36 W (B·ω² 1.21 W, yük T_yük·ω 116.75 W); motor dengesi giriş − P_cu − P_em = +4.826 W
+    gerilim temeli: kontrolcü 60.50 V, CCR'ye yüklenen 60.50 V (1 tik gecikme -1.20°, beklenen -1.20°), uygulanan 54.72 V (oran 0.904); ΔV1 = uygulanan − CCR = 5.85 V ∠-179.6° (akıma göre)
+    akım fazı: uygulanan gerilime göre -9.6° (cos φ 0.986), komut gerilimine göre -8.7°
+  T_yük 1.00 N·m: pencere kaymaya çok yakın, atlandı
+  kayma: t = 1.801 s, T_yük = 1.080 N·m (temel bileşen statik sınırı: ölü zamanlı ≈ 1.74 N·m, ölü zamansız 2.42 N·m; avlanma salınımı kaymayı öne çekiyor)
+
+── 1 N·m (50 ms rampa), kaymadan önce 0.82–0.95 s, periyot periyot (min..medyan..maks) ──
+   Î1           0.139..3.757..6.661 A
+   THD(2..40)   2.550..8.779..70.328 %
+   φ(I/V_uyg)   -10.667..15.539..90.509 °
+   |V_kom|      60.503..60.504..60.504 V
+   |V_uyg|      48.575..49.234..59.976 V
+   ΔV1          10.785..11.730..11.988 V
+   ∠ΔV1/I1      -179.916..-177.696..179.966 °
+   T_em         0.011..1.208..1.742 N·m
+   hız          1404.376..1537.157..1610.860 rpm
+   δ            13.277..49.143..79.769 °
+   ölü zaman teorisi: ΔV1 = (4/π)·9.3 = 11.84 V, akıma ters (∠180°)
+
+── Karşılaştırma: firmware V/f ve FOC_HCA, 1500 rpm ──
+   V/f'te 3 N·m (ve 1 N·m) için kararlı hal YOK: kayma. V/f sütunları yarı-durağan: 0 N·m penceresi ve yavaş rampadaki 200 ms pencereler (avlanma var).
+                                      V/f 0 N·m  V/f ≈0.25 N·m  V/f ≈0.50 N·m  V/f ≈0.75 N·m FOC HCA kapalı    FOC HCA 5/7   FOC varyant2
+  T_em ort [N·m]                          0.003          0.264          0.489          0.708          3.008          3.008          3.008
+  Î1 [A]                                 0.1015         0.8860         1.5005         2.9500         4.9682         4.9682         4.9682
+  Î1 / T [A/(N·m)]                            —          3.358          3.070          4.164          1.652          1.652          1.652
+  5. harmonik [mA]                        5.953          7.630          9.173         19.991         18.252          0.093          0.061
+  7. harmonik [mA]                        2.392          3.451          2.738         13.442         13.718          0.139          0.031
+  11. harmonik [mA]                       0.586          1.686          0.867          5.899          6.963          6.992          0.022
+  13. harmonik [mA]                       0.936          0.542          0.386          5.930          5.740          5.752          0.021
+  17. harmonik [mA]                       0.193          0.112          0.333          5.327          3.606          3.627          0.024
+  19. harmonik [mA]                       0.233          0.335          0.101          4.313          3.109          3.118          0.026
+  23. harmonik [mA]                       0.080          0.095          0.075          3.253          2.150          2.170          2.207
+  25. harmonik [mA]                       0.125          0.108          0.126          2.946          1.909          1.917          1.957
+  THD(3..13) [%]                          6.452          0.977          0.648          1.405          0.494          0.182          0.002
+  THD(2..40) [%]                          6.700          0.991          0.774          3.069          0.510          0.220          0.078
+  THD(≤2 kHz) [%]                         6.687          0.989          0.773          3.044          0.504          0.206          0.014
+  tüm kutular ≤2 kHz [%]                 385.00         114.99         114.31         114.94           0.50           0.21              —
+  P_cu temel, 1.5Rs·Î1² [W]               0.048          3.651         10.469         40.468        114.775        114.775        114.776
+  P_cu harm. 2..40 [mW]                   0.215          0.358          0.628         38.123          2.984          0.555          0.070
+    harm. / temel [%] (=THD²)            0.4489         0.0098         0.0060         0.0942         0.0026         0.0005         0.0001
+  P_cu toplam, zaman alanı [W]            0.760          8.479         24.143         92.887        114.782        114.780              —
+    temel payı [%]                         6.36          43.00          43.33          42.91          99.99         100.00              —
+    harmonik 2..40 payı [%]              0.0297         0.0043         0.0027         0.0550         0.0026         0.0005              —
+    ara harm./yan bant payı [%]          93.307         56.975         56.659         57.006          0.000          0.000              —
+    PWM bandı payı [%]                    0.307          0.026          0.009          0.025          0.004          0.004              —
+  P_cu PWM bandı [mW]                      2.34           2.18           2.21          23.20           4.38           4.37              —
+  P_cu / T [W/(N·m)]                          —          32.13          49.40         131.12          38.16          38.16              —
+  FOC aynı torkta P_cu [W]                    —           0.88           3.03           6.37         114.78         114.78              —
+  P_cu / FOC aynı torkta [×]                  —           9.60           7.97          14.59           1.00           1.00              —
+  avlanma frekansı [Hz]                     5.4           10.5           10.4            9.4              —              —              —
+  P_em = T·ω [W]                           0.53          41.55          77.03         109.36         472.47         472.47              —
+  bara gücü [W]                            1.70          50.68         102.12         208.33              —              —              —
+  inverter kaybı [W]                       0.49           0.36           0.35           1.26              —              —              —
+  tork tt 30 kHz [mN·m]                  563.29        1024.53        1586.47        2091.32           9.13           3.34           1.30
+  tork std 30 kHz [mN·m]                 97.095        333.603        563.802        729.075          2.778          0.785          0.210
+  tork 6·fe [mN·m]                        5.289          4.134          7.028          8.301          3.771          0.004          0.003
+  tork 12·fe [mN·m]                       0.780          0.972          0.725          1.761          0.978          0.992          0.003
+  hız tt [rpm]                          47.9970       111.5686       190.9226       274.2040         0.0157         0.0041         0.0025
+  hız std [rpm]                        16.41099       31.72229       55.61642       77.43557        0.00490        0.00086        0.00055
+  FOC sütunları FOC_HCA koşularının CSV'lerinden aynı kodla (pencere 0.6–0.7 s). Varyant2'nin CSV'si yok: değerler FOC_HCA_varyant2/metrics.txt'ten, P_cu harmonik = P_cu temel·THD(2..40)². FOC CSV'lerinde bara akımı kayıtlı değil.
+  'FOC aynı torkta P_cu' = 1.5·Rs·(k·T)², k = Î1/T = 1.652 A/(N·m) (FOC MTPA, 1500 rpm; P_cu ∝ T²).

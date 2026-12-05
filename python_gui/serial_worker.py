@@ -19,6 +19,11 @@ written immediately, ahead of anything queued, and they cancel every queued
 (not yet sent) command, so a pending MOTOR_START can never go out after
 the user pressed stop.
 
+Identification: STREAM / STATUS lengths depend on the firmware version
+(V1-V3 legacy vs V4), so the worker PINGs on connect and whenever no STATUS
+has been decoded for IDENTIFY_RETRY_S; protocol.FrameParser switches layout
+itself on an accepted IDENT. self.parser.version tells the GUI which one.
+
 Heartbeat: while connected, CMD_HEARTBEAT is written every
 HEARTBEAT_PERIOD_S (200 ms) directly to the port, bypassing both queues and
 the ACK gating, so it is never stuck behind a Start Motor sequence. The
@@ -60,6 +65,7 @@ from protocol import (
     AckFrame,
     FrameParser,
     IdentFrame,
+    StatusFrame,
     StreamBatch,
     ack_result_name,
     pack_command,
@@ -70,6 +76,7 @@ READ_TIMEOUT_S = 0.005  # bounds command latency (incl. E-STOP) when the line is
 MAX_READ = 65536
 WRITE_TIMEOUT_S = 1.0  # bound worst-case write() blocking time, belt-and-braces
 ACK_TIMEOUT_S = 0.5
+IDENTIFY_RETRY_S = 1.0  # auto-PING again if no STATUS has been decoded for this long
 
 PRIORITY_CMDS = (CMD_E_STOP, CMD_MOTOR_STOP)
 
@@ -133,6 +140,16 @@ class SerialWorker(QThread):
         self.hb_acked_bad = 0           # REJECTED / BAD_FRAME (e.g. V1 firmware)
         self.hb_last_ack_time: float | None = None   # time.monotonic()
         self.hb_last_result = ""
+        # Identification: STREAM/STATUS lengths depend on the firmware
+        # version, so the parser decodes nothing but ACK/IDENT until a PING
+        # is answered. The worker PINGs on connect and again whenever no
+        # STATUS has been decoded for IDENTIFY_RETRY_S (lost PING, or the
+        # board was reflashed/reset while the port stayed open). These
+        # internal PINGs and their ACKs never reach the command log.
+        self._last_status_rx: float | None = None
+        self._next_auto_ping = 0.0
+        self._auto_ping_outstanding = 0
+        self.auto_pings_sent = 0
 
     # --- public control API, safe to call from the GUI thread ---
     # These only enqueue; the actual serial.write() happens inside run(),
@@ -192,6 +209,7 @@ class SerialWorker(QThread):
         return StreamBatch(
             np.concatenate([b.seq for b in batches]),
             np.concatenate([b.samples for b in batches]),
+            batches[-1].layout,
         )
 
     def drain_events(self):
@@ -238,6 +256,22 @@ class SerialWorker(QThread):
             self._running = False
             return
         self.hb_sent += 1
+
+    def _auto_identify(self, now: float):
+        if now < self._next_auto_ping:
+            return
+        if (self.parser.layout is not None and self._last_status_rx is not None
+                and now - self._last_status_rx < IDENTIFY_RETRY_S):
+            return
+        self._next_auto_ping = now + IDENTIFY_RETRY_S
+        try:
+            self._ser.write(pack_command(CMD_PING))
+        except OSError as exc:
+            self.error.emit(f"Serial write error (identify): {exc}")
+            self._running = False
+            return
+        self._auto_ping_outstanding = min(self._auto_ping_outstanding + 1, 3)
+        self.auto_pings_sent += 1
 
     def _service_commands(self):
         # 1) priority commands: written immediately, flush the normal queue
@@ -304,6 +338,9 @@ class SerialWorker(QThread):
                 self._fail_chain(c.chain)
             self._event_queue.put(CommandResult(c.cmd, c.param, outcome))
             return
+        if ack.cmd == CMD_PING and self._auto_ping_outstanding > 0:
+            self._auto_ping_outstanding -= 1   # internal identification PING
+            return
         # A PING's IDENT may arrive before its ACK and already released it.
         self._event_queue.put(
             CommandResult(ack.cmd, float("nan"), outcome, unsolicited=ack.cmd != CMD_PING)
@@ -334,7 +371,9 @@ class SerialWorker(QThread):
         self._running = True
 
         while self._running:
-            self._send_heartbeat(time.monotonic())
+            now = time.monotonic()
+            self._send_heartbeat(now)
+            self._auto_identify(now)
             if not self._running:
                 break
             self._service_commands()
@@ -355,6 +394,8 @@ class SerialWorker(QThread):
                     elif isinstance(ev, IdentFrame):
                         self._on_ident(ev)
                     else:
+                        if isinstance(ev, StatusFrame):
+                            self._last_status_rx = time.monotonic()
                         self._event_queue.put(ev)
 
         try:

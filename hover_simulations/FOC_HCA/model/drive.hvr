@@ -126,7 +126,7 @@ digital module HCA_Controller<double hca_on, double w_final, double fe, double f
     state double ctl = 0;         // MATLAB "Rate Limiter" output
 
     if (inited == 0) {
-        // HCA_Init(&hca, fe, 20 kHz, oversample 2 → 40 kHz, limit) as in the firmware
+        // HCA_Init(&hca, fe, 15 kHz, oversample 2 → 30 kHz, limit) as in the firmware
         int na = hca_init(0, fe, f_pwm, 2, u_lim);
         int nb = hca_init(1, fe, f_pwm, 2, u_lim);
         int c0 = hca_add_channel_polar(0, 5, kp5, kp5_ang, ki5, ki5_ang);
@@ -272,7 +272,7 @@ digital module VoltsToRef<double vdc>
 }
 
 // ═══════════════════════════════════════════════════════════════
-//  THE DRIVE: controller on the 40 kHz clock, SVPWM, dead time, switched
+//  THE DRIVE: controller on the 30 kHz clock, SVPWM, dead time, switched
 //  bridge, IPMSM, load. Identical in both decks except for hca_on.
 // ═══════════════════════════════════════════════════════════════
 
@@ -324,12 +324,12 @@ module Drive<double hca_on, double w_final, double fe>()[]
 
     module wref = SpeedRamp<w_final, 100m>(omega_ref)[] @mcu;
 
-    // Speed PI, MATLAB rule (symmetric optimum, a = 4) at T_ctrl = 25 µs:
-    //   BW = 2π·(40 kHz/25) = 10053 rad/s, σ = 1/BW + T_ctrl = 124.5 µs,
-    //   Kp = J/(a·σ) = 2.8119, Ti = a²·σ = 1.992 ms, Ki = Kp/Ti = 1411.9
+    // Speed PI, MATLAB rule (symmetric optimum, a = 4) at T_ctrl = 1/30 kHz:
+    //   BW = 2π·(30 kHz/25) = 7539.8 rad/s, σ = 1/BW + T_ctrl = 165.96 µs,
+    //   Kp = J/(a·σ) = 2.1089, Ti = a²·σ = 2.655 ms, Ki = Kp/Ti = 794.20
     // (taken literally: the formula has no 1/Kt, see README). Limit I_max = 6.5 A,
     // anti-windup Kb = 12.2 as in the slx.
-    module speed = SpeedPI<2.81188, 1411.906, 6.5, 12.2>(omega_ref, omega, iq_cmd)[] @mcu;
+    module speed = SpeedPI<2.10891, 794.1972, 6.5, 12.2>(omega_ref, omega, iq_cmd)[] @mcu;
 
     // MTPA as the MATLAB function (its internal current limit is 20 A)
     module mtpa = MTPA<15.7m, 19.7m, 99m, 20.0>(iq_cmd, id_ref, iq_ref)[] @mcu;
@@ -337,17 +337,18 @@ module Drive<double hca_on, double w_final, double fe>()[]
     // HCA gains: designed here for THIS loop (see README "HCA gains"):
     //   Ki_k = 1/(τ·X_k), τ = 40 ms; Kp_k = 0.1/|X_k| at the same angle, where
     //   X_k = i_alpha/u_alpha at k·fe with the closed current loop
-    //   (X_5 = 0.00549∠−14.1°, X_7 = 0.00532∠−21.7° at 1500 rpm).
-    module hca = HCA_Controller<hca_on, w_final, fe, 20k, 8.0, 0.25,
-                                18.21, 0.2461, 4553.0, 0.2461,
-                                18.80, 0.3787, 4699.0, 0.3787>
+    //   (X_5 = 0.00713∠−19.65°, X_7 = 0.00677∠−28.91° at 1500 rpm,
+    //   current loop 1.2 kHz, half-tick delay).
+    module hca = HCA_Controller<hca_on, w_final, fe, 15k, 8.0, 0.25,
+                                14.02, 0.3429, 3505.1, 0.3429,
+                                14.77, 0.5046, 3691.6, 0.5046>
                      (motor_i_d, motor_i_q, theta_e, omega, omega_ref,
                       hca_alpha, hca_beta, hca_ctl, u5_mag, u7_mag, e5_mag, e7_mag,
                       hca_n_calls, hca_n_repeats)[] @mcu;
 
-    // Current PIs, MATLAB pole-zero cancellation at BW = 10053 rad/s:
-    //   Kp_d = Ld·BW = 157.83, Kp_q = Lq·BW = 198.05, Ki = Rs·BW = 31164.6
-    module foc = CurrentController<157.834, 31164.6, 198.046, 31164.6,
+    // Current PIs, MATLAB pole-zero cancellation at BW = 7539.8 rad/s:
+    //   Kp_d = Ld·BW = 118.375, Kp_q = Lq·BW = 148.535, Ki = Rs·BW = 23373.4
+    module foc = CurrentController<118.375, 23373.45, 148.535, 23373.45,
                                    15.7m, 19.7m, 99m, 4, 178.979>
                      (motor_i_d, motor_i_q, theta_e, omega, id_ref, iq_ref,
                       hca_alpha, hca_beta, ref_a, ref_b, ref_c, vd, vq)[] @mcu;
@@ -356,10 +357,12 @@ module Drive<double hca_on, double w_final, double fe>()[]
 
     // ── Power stage ── unclocked: carrier comparison and dead time are
     // placed by .zcd / time breakpoints between ticks.
-    module pwm = Spwm3MinMax<20k>(rn_a, rn_b, rn_c, s_a, s_b, s_c)[];
-    module dt_a = DeadTime<1.5u>(s_a, g_a_hi, g_a_lo)[];
-    module dt_b = DeadTime<1.5u>(s_b, g_b_hi, g_b_lo)[];
-    module dt_c = DeadTime<1.5u>(s_c, g_c_hi, g_c_lo)[];
+    // DeadTime stays unclocked (deadtime.hvr: bind it to a clock only if
+    // t_dead is a whole number of ticks; 2 µs is not, at 33.3 µs).
+    module pwm = Spwm3MinMax<15k>(rn_a, rn_b, rn_c, s_a, s_b, s_c)[];
+    module dt_a = DeadTime<2u>(s_a, g_a_hi, g_a_lo)[];
+    module dt_b = DeadTime<2u>(s_b, g_b_hi, g_b_lo)[];
+    module dt_c = DeadTime<2u>(s_c, g_c_hi, g_c_lo)[];
 
     voltage_source vbus<310>() [dc_p, gnd];
     module inverter = SwitchedThreePhaseBridge<>(g_a_hi, g_a_lo, g_b_hi, g_b_lo, g_c_hi, g_c_lo)

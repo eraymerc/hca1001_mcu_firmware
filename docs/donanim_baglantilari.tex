@@ -6,6 +6,11 @@
 \usepackage{textcomp}
 \usepackage{booktabs}
 \usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{pdflscape}
+\usepackage{tikz}
+\usetikzlibrary{babel,positioning,arrows.meta,calc,fit}
+\colorlet{hwfill}{black!6}
 
 \title{Üç Fazlı Motor Sürücü -- Donanım Bağlantıları}
 \date{}
@@ -20,8 +25,8 @@
 \toprule
 Parametre & Değer \\
 \midrule
-Anahtarlama frekansı & 20 kHz \\
-Dead time & 1,5 \textmu s \\
+Anahtarlama frekansı & 15 kHz \\
+Dead time & 2 \textmu s \\
 \bottomrule
 \end{tabular}
 
@@ -77,8 +82,192 @@ ADC4 & IN3 & PB12 & VREF hattı (1,65 V) \\
         kapalı tutulur.
   \item NMI, HardFault, MemManage, BusFault, UsageFault ve Error\_Handler
         durumlarında çıkışlar kapatılır.
-  \item Kontrol kesmesi 25 \textmu s'yi aşarsa veya ADC sonuçları hazır
+  \item Kontrol kesmesi 33,3 \textmu s'yi aşarsa veya ADC sonuçları hazır
         değilse uyarı bayrağı kalkar (motor durdurulmaz).
+  \item Bağlantı kopması: GUI her 200 ms'de bir HEARTBEAT komutu gönderir.
+        Motor çalışırken 1 s boyunca geçerli bir komut gelmezse çıkışlar
+        anında kapanır ve motor hata durumuna geçer. Ana döngü takılırsa
+        aynı kontrol 1,5 s'de kontrol kesmesinden de yapılır.
+  \item Saat arızası (CSS): çıkışlar kapatılır, TIM8, ADC kesmesi ve UART
+        durdurulur, kart resetlenir. Kart açılışta hata durumunda başlar ve
+        GUI'de saat arızası gösterilir. Hata, ``Hatayı Temizle'' ile
+        temizlenir.
 \end{enumerate}
+
+% babel-turkish '=' aktif karakteri \resizebox içindeki TikZ'i bozar.
+\shorthandoff{=}
+
+\section{Open Loop Modu}
+
+Kontrol yöntemi derleme zamanında seçilir (\texttt{Core/Src/main.c}):
+
+\begin{center}
+\texttt{\#define CONTROL\_TYPE CONTROL\_TYPE\_OPENLOOP}\quad
+(0 = open loop, 1 = FOC)
+\end{center}
+
+\subsection*{Parametreler}
+
+\begin{tabular}{lll}
+\toprule
+Parametre & Kod & Değer \\
+\midrule
+Kutup çifti sayısı $p$     & \texttt{POLE\_PAIRS}       & 4 \\
+V/f katsayısı             & \texttt{K\_VF}             & 0,0955 V/(rad/s) \\
+Sıfır hız gerilimi        & \texttt{V\_BOOST}          & 0,5 V \\
+Faz gerilimi üst sınırı   & \texttt{V\_MAX}            & 300 V \\
+Hizalama gerilimi ($V_d$) & \texttt{V\_ALIGN}          & 10 V \\
+Hizalama 1. adım, $\theta_e = -90^\circ$ & \texttt{T\_ALIGN1\_S} & 0,5 s \\
+Hizalama 2. adım, $\theta_e = 0^\circ$   & \texttt{T\_ALIGN2\_S} & 1,5 s \\
+DC bara gerilimi          & \texttt{VDC}               & 310 V \\
+Modülasyon indeksi        & \texttt{MODULATION\_INDEX} & 1,0 \\
+Kontrol frekansı          & \texttt{CONTROL\_RATE}     & 30 kHz ($\Delta t = 33{,}3$ \textmu s) \\
+\bottomrule
+\end{tabular}
+
+\subsection*{Durum Sırası}
+
+\begin{center}
+\begin{tikzpicture}[
+    font=\small,
+    >={Stealth[length=2mm]},
+    st/.style={draw, thick, rounded corners=2pt, minimum height=0.8cm,
+               inner sep=4pt, align=center},
+    lbl/.style={font=\scriptsize, align=center},
+  ]
+  \node[st] (s0) {STOPPED};
+  \node[st, right=2.5cm of s0] (s1) {Ofset ölçümü\\(MOE = 0)};
+  \node[st, right=0.8cm of s1] (s2) {ALIGN\\(2 adım, 2 s)};
+  \node[st, right=0.8cm of s2] (s3) {RAMP};
+  \node[st, right=0.8cm of s3] (s4) {RUN};
+  \draw[->] (s0) -- node[lbl, above] {MOTOR\_START} (s1);
+  \draw[->] (s1) -- (s2);
+  \draw[->] (s2) -- (s3);
+  \draw[->] (s3) -- (s4);
+
+  \node[st, below=0.9cm of s0.south west, anchor=north west] (t0) {RAMP / RUN};
+  \node[st, right=2.4cm of t0] (t1) {STOPPING};
+  \node[st, right=1.4cm of t1] (t2) {STOPPED};
+  \draw[->] (t0) -- node[lbl, above] {MOTOR\_STOP} (t1);
+  \draw[->] (t1) -- node[lbl, above] {$n = 0$} (t2);
+\end{tikzpicture}
+\end{center}
+
+
+\begin{landscape}
+\begin{figure}[p]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+    font=\small,
+    >={Stealth[length=2.2mm]},
+    blk/.style={draw, thick, rounded corners=1pt, align=center,
+                minimum height=1.25cm, inner sep=3pt, fill=white},
+    hw/.style={blk, fill=hwfill},
+    lbl/.style={font=\footnotesize, inner sep=1.5pt},
+    cur/.style={->, dashed},
+  ]
+  % ── Referans zinciri ────────────────────────────────────────────
+  \node[hw, minimum width=3.2cm] (gui) at (2.5,5.7)
+      {GUI\\SET\_SPEED [rpm]\\SET\_RAMP [rpm/s]};
+  \node[blk, minimum width=3.0cm] (ramp) at (2.5,0)
+      {Hız rampası\\eğim: SET\_RAMP\\hedef: SET\_SPEED\\(STOPPING: 0)};
+  \node[blk, minimum width=2.3cm] (wm) at (6.85,0)
+      {$\omega_m = n \cdot \frac{2\pi}{60}$};
+  \node[blk, minimum width=1.4cm] (pp) at (9.5,0)
+      {$\times p$\\$p = 4$};
+  \node[blk, anchor=west] (int) at (11.2,0)
+      {$\theta_e \mathrel{+}= \omega_e\,\Delta t$\\$\Delta t = 33{,}3$ \textmu s\\$[0,\,2\pi)$ aralığına sarma};
+  \node[blk, anchor=west] (vf) at (11.2,-2.7)
+      {V/f\\$V = K_{VF}\,|\omega_e| + V_{BOOST}$\\$V \le V_{MAX}$\\$V_d = 0,\ V_q = V$};
+  \node[font=\scriptsize, align=left, anchor=north west] at (vf.south west)
+      {$K_{VF} = 0{,}0955$ V/(rad/s)\\$V_{BOOST} = 0{,}5$ V, $V_{MAX} = 300$ V};
+  \node[blk, anchor=west] (align) at (11.2,2.7)
+      {ALIGN\\1. adım: $\theta_e = -90^\circ$ (0,5 s)\\2. adım: $\theta_e = 0^\circ$ (1,5 s)\\$V_d = V_{ALIGN} = 10$ V, $V_q = 0$};
+
+  \draw[->] (gui) -- (ramp);
+  \draw[->] (ramp) -- node[lbl, above] {$n$} node[lbl, below] {[rpm]} (wm);
+  \draw[->] (wm) -- node[lbl, above] {$\omega_m$} (pp);
+  \draw (pp) -- node[lbl, above] {$\omega_e$} (10.6,0);
+  \draw[->] (10.6,0) -- (int);
+  \coordinate (br) at (10.6,0);
+  \fill (br) circle (1.6pt);
+  \draw[->] (br) |- (vf.west);
+
+  % ── Seçici ──────────────────────────────────────────────────────
+  \coordinate (cA) at (17.3,1.3);   % ALIGN
+  \coordinate (cB) at (17.3,-1.3);  % V/f
+  \coordinate (pv) at (18.6,0);
+  \coordinate (jB) at (16.4,-1.3);
+  \draw (align.east) -| (16.4,1.3);
+  \draw[->] (16.4,1.3) -- (cA);
+  \draw (int.east) -- node[lbl, above] {$\theta_e$} (16.4,0) -- (jB);
+  \draw (vf.east) -- node[lbl, above] {$V_d, V_q$} (16.4,-2.7) -- (jB);
+  \fill (jB) circle (1.6pt);
+  \draw[->] (jB) -- (cB);
+  \foreach \c in {cA,cB,pv} \fill (\c) circle (2pt);
+  \draw[very thick] (pv) -- (17.4,-1.2);
+  \node[lbl, anchor=south west, yshift=1pt] at (16.45,1.3) {ALIGN};
+  \node[lbl, anchor=north west, align=left] at (17.2,-1.45) {RAMP / RUN /\\STOPPING};
+  \node[lbl, anchor=south, align=center] at (18.6,0.3) {Seçici\\(motor durumu)};
+
+  % ── Modülasyon zinciri ──────────────────────────────────────────
+  \node[blk, minimum width=3.6cm] (park) at (22.4,0)
+      {Ters Park ($\theta_e$)\\$dq \to \alpha\beta$};
+  \node[blk, minimum width=3.6cm] (clarke) at (22.4,-1.75)
+      {Ters Clarke\\$\alpha\beta \to abc$};
+  \node[blk, minimum width=3.6cm] (zs) at (22.4,-3.5)
+      {Min-max sıfır bileşen\\$v_0 = -\frac{1}{2}(v_{max} + v_{min})$};
+  \node[blk, minimum width=3.6cm] (norm) at (22.4,-5.25)
+      {$m_x = (v_x + v_0)\,\frac{M}{V_{DC}/2}$\\$V_{DC} = 310$ V, $M = 1{,}0$};
+  \node[blk, minimum width=3.6cm] (ccr) at (22.4,-7.0)
+      {CCR1..3 $= \frac{ARR}{2}(1 + m_x)$\\$m_x \in [-1,\,1]$, ARR = 5666};
+  \draw[->] (pv) -- node[lbl, below, pos=0.45] {$V_d, V_q, \theta_e$} (park);
+  \draw[->] (park) -- node[lbl, right] {$v_\alpha, v_\beta$} (clarke);
+  \draw[->] (clarke) -- node[lbl, right] {$v_a, v_b, v_c$} (zs);
+  \draw[->] (zs) -- (norm);
+  \draw[->] (norm) -- node[lbl, right] {$m_a, m_b, m_c$} (ccr);
+
+  % ── Güç katı ────────────────────────────────────────────────────
+  \node[hw] (tim) at (27.4,-7.0)
+      {TIM8\\15 kHz, merkez hizalı\\dead time 2 \textmu s};
+  \node[hw, minimum width=2.2cm] (inv) at (31.0,-7.0)
+      {IGBT\\inverter};
+  \node[hw, circle, minimum width=1.5cm] (mot) at (31.0,-9.8) {Motor};
+  \draw[->] (ccr) -- (tim);
+  \draw[->] (tim) -- (inv);
+  \draw[->] (inv) -- node[lbl, right] {$a, b, c$} (mot);
+
+  % ── Akım yolu (kontrolde kullanılmaz) ──────────────────────────
+  \node[hw, minimum width=3.4cm] (adc) at (27.4,-9.8)
+      {LEM + ADC1..4\\$I_a, I_b, I_c$, VREF};
+  \node[blk, minimum width=3.4cm] (ical) at (22.4,-9.8)
+      {Akım hesaplama\\(ofset düzeltmeli)};
+  \node[blk, minimum width=3.4cm] (oc) at (15.6,-9.8)
+      {Aşırı akım koruması\\$|I_a|, |I_b|, |I_c| > 25$ A};
+  \node[hw, minimum width=3.2cm] (gst) at (2.5,-11.6)
+      {GUI\\akım grafiği};
+  \draw[cur] (mot) -- (adc);
+  \draw[cur] (adc) -- (ical);
+  \draw[cur] (ical) -- (oc);
+  \coordinate (jI) at (19.0,-9.8);
+  \fill (jI) circle (1.6pt);
+  \draw[cur] (jI) |- node[lbl, above, pos=0.75] {STREAM ($I_a, I_b, I_c$)} (gst);
+  \draw[cur] (oc.north) -- (15.6,-8.25) -| (tim.south);
+  \node[lbl, anchor=south west] at (15.7,-8.25) {MOE = 0, FAULT};
+  \node[font=\footnotesize\itshape, align=center] at (7.0,-8.6)
+      {Akımlar kontrol döngüsünde kullanılmaz (açık çevrim).\\
+       Yalnızca koruma ve GUI'ye akış içindir.};
+
+  % ── Döngü hızı ──────────────────────────────────────────────────
+  \node[draw, dashed, rounded corners=4pt, inner sep=0.35cm,
+        fit=(ramp)(align)(vf)(park)(ccr)(ical)(oc)] (isr) {};
+  \node[font=\small\bfseries, anchor=south east] at (isr.north east)
+      {ADC kesmesi, 30 kHz};
+\end{tikzpicture}%
+}
+\caption{Open loop (V/f) kontrol blok diyagramı.}
+\end{figure}
+\end{landscape}
 
 \end{document}

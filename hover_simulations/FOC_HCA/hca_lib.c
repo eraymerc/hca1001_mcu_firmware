@@ -1,14 +1,31 @@
 /**
  * @file hca_lib.c
  *
+ * @par Version history
+ * - v2 (2026-12): exact Ns-grid harmonic references. When fs/fe is an integer
+ *   Ns, HCA_Init builds one half-period table e^{j*2*pi*m/Ns} per handle and
+ *   every channel indexes it with an integer counter (k*n) mod Ns, so the
+ *   reference angle is exact (only float32 rounding of the table values is
+ *   left). Non-integer fs/fe falls back to the v1 DDS path with a ROUNDED LUT
+ *   index; HCA_GetRefMode() reports the active path. The 4096-entry sine LUT
+ *   is a compile-time const table in flash (hca_sin_table.h, needs to sit next
+ *   to hca_lib.h); HCA_CreateLUTs() is now a no-op. Public API unchanged
+ *   apart from the two new query functions.
+ *   Why: the truncated 12-bit LUT index of v1 has a one-sided phase error of
+ *   0 .. -1.53 mrad, through which a large fundamental leaks into the harmonic
+ *   channels (~0.05-0.24 mA from 5 A at the 7/11/13/17/19th in the FOC
+ *   simulations).
+ * - v1: DDS with a 32-bit phase accumulator and a truncated 12-bit LUT index
+ *   into a 4096-float RAM table. Backup: mcu_firmware/hca_lib_eski/.
+ *
  * @brief
  * High-performance C implementation of the Harmonic Control Array (HCA)
  * controller using parallel complex PI controllers.
  *
  * @details
  * This library implements the Harmonic Control Array (HCA) control structure
- * using Direct Digital Synthesis (DDS) and LUT-based trigonometric evaluation
- * for deterministic real-time execution.
+ * using LUT-based trigonometric evaluation (exact Ns-grid table, or DDS
+ * fallback) for deterministic real-time execution.
  *
  * The implementation focuses on clarity, numerical robustness, and suitability
  * for embedded real-time systems, while remaining portable to desktop platforms.
@@ -38,24 +55,20 @@
 #include <stdint.h>
 #include <math.h>
 
-
-// ============================================================
-// Global variables
-// ============================================================
-
-/**
- * @brief Sine lookup table used for DDS-based phasor generation
- *
- * The table covers one full electrical period [0, 2π).
+/*
+ * static const float HCA_sin_table[LUT_SIZE]: sin(2*pi*i/LUT_SIZE), generated
+ * at build time (see the generator in the file), stored in flash. Used by the
+ * DDS fallback path and HCA_getPhasor/HCA_fastSin/HCA_fastCos.
  */
-float HCA_sin_table[LUT_SIZE];
+#include "hca_sin_table.h"
 
-/**
- * @brief LUT initialization flag
- *
- * Ensures the lookup table is generated only once.
- */
-static uint8_t is_lut_initialized = 0;
+_Static_assert(HCA_SIN_TABLE_BITS == LUT_BITS,
+               "hca_sin_table.h does not match LUT_BITS; regenerate it");
+_Static_assert(MAX_WINDOW_SIZE >= 2 && MAX_WINDOW_SIZE <= 32768,
+               "Ns-grid indices are uint16_t and Ns + step must fit");
+
+/** pi/4 as float, for the table build */
+#define HCA_PI_4_F 0.785398163397448309616f
 
 // ============================================================
 // Internal complex math helper functions
@@ -185,34 +198,35 @@ static inline void Disperser_Reset(HCA_Channel_t *ch) {
 }
 
 // ============================================================
-// Lookup table generation
+// Lookup table (DDS path)
 // ============================================================
 
 void HCA_CreateLUTs(void) {
-
-    if (is_lut_initialized) return;
-
-    // Divide the full circle into equally spaced samples
-    float step = (2.0f * M_PI) / (float)LUT_SIZE;
-
-    for (int i = 0; i < LUT_SIZE; i++) {
-        // Angle in radians corresponding to LUT index
-        float angle = (float)i * step;
-
-        // Store sine value
-        HCA_sin_table[i] = sinf(angle);
-    }
-
-    is_lut_initialized = 1;
+    // Nothing to do since v2: HCA_sin_table is a const table generated at
+    // build time (hca_sin_table.h). Kept so existing callers still compile.
 }
 
 // ============================================================
-// DDS-based trigonometric helpers
+// DDS-based trigonometric helpers (fallback path, public helpers)
 // ============================================================
 
+/**
+ * @brief 32-bit phase -> nearest LUT index (rounded, not truncated).
+ *
+ * Adding half an LUT step before the shift rounds to the nearest entry. The
+ * add wraps modulo 2^32 like the phase itself, so a phase just below 2*pi
+ * rounds to index 0 and the result is always in [0, LUT_SIZE).
+ */
+static inline uint32_t Dds_Index(uint32_t phase) {
+    // The sum must be formed in uint32_t: with a 64-bit unsigned long (host
+    // builds) "phase + 1UL" would not wrap and could yield LUT_SIZE.
+    const uint32_t rounded = phase + (uint32_t)(1UL << (31 - LUT_BITS));
+    return rounded >> (32 - LUT_BITS);
+}
+
 void HCA_getPhasor(uint32_t phase, Complex_t* complex) {
-    // 1. Reduce 32-bit phase accumulator to LUT index
-    uint32_t idx_sin = phase >> (32 - LUT_BITS);
+    // 1. Reduce 32-bit phase accumulator to the nearest LUT index
+    uint32_t idx_sin = Dds_Index(phase);
 
     // 2. Cosine is sine shifted by +90 degrees
     uint32_t idx_cos = (idx_sin + (LUT_SIZE >> 2)) & LUT_MASK;
@@ -222,14 +236,84 @@ void HCA_getPhasor(uint32_t phase, Complex_t* complex) {
 }
 
 float HCA_fastSin(uint32_t phase) {
-    uint32_t idx_sin = phase >> (32 - LUT_BITS);
-    return HCA_sin_table[idx_sin];
+    return HCA_sin_table[Dds_Index(phase)];
 }
 
 float HCA_fastCos(uint32_t phase) {
-    uint32_t idx_sin = phase >> (32 - LUT_BITS);
-    uint32_t idx_cos = (idx_sin + (LUT_SIZE >> 2)) & LUT_MASK;
+    uint32_t idx_cos = (Dds_Index(phase) + (LUT_SIZE >> 2)) & LUT_MASK;
     return HCA_sin_table[idx_cos];
+}
+
+// ============================================================
+// Ns-grid reference phasors
+// ============================================================
+
+/**
+ * @brief Fill ref_table[m] = e^{j*2*pi*m/ns}, m = 0..ns/2.
+ *
+ * Runs in HCA_Init only. The angle 2*pi*m/ns = (pi/4)*(8m/ns) is split into
+ * an octant o = floor(8m/ns) and an exact integer remainder r, so sinf/cosf
+ * only ever see an argument in [0, pi/4]. The argument error is then
+ * ~1e-7 rad at most and the multiples of pi/4 (0, pi/4, pi/2, 3pi/4, pi)
+ * come out exact or correctly placed, independent of how large m is.
+ */
+static void Ref_BuildTable(HCA_Handle_t *hca, uint32_t ns) {
+    const uint32_t half = ns / 2u;
+    const float inv_ns = 1.0f / (float)ns;
+
+    for (uint32_t m = 0; m <= half; m++) {
+        const uint32_t t = 8u * m;          // <= 4*ns
+        const uint32_t o = t / ns;          // octant 0..4
+        const uint32_t r = t - (o * ns);    // [0, ns)
+        const float phi = ((float)r * inv_ns) * HCA_PI_4_F;        // theta - o*pi/4
+        const float psi = ((float)(ns - r) * inv_ns) * HCA_PI_4_F; // (o+1)*pi/4 - theta
+        float c, s;
+
+        switch (o) {
+        case 0:  c =  cosf(phi); s = sinf(phi); break;   // theta = phi
+        case 1:  c =  sinf(psi); s = cosf(psi); break;   // theta = pi/2 - psi
+        case 2:  c = -sinf(phi); s = cosf(phi); break;   // theta = pi/2 + phi
+        case 3:  c = -cosf(psi); s = sinf(psi); break;   // theta = pi - psi
+        default: c = -1.0f;      s = 0.0f;      break;   // theta = pi (m = ns/2, r = 0)
+        }
+        hca->ref_table[m].real = c;
+        hca->ref_table[m].imag = s;
+    }
+}
+
+/**
+ * @brief Advance a channel's grid index by one sample and return its phasor.
+ *
+ * i <- (i + k mod Ns) mod Ns with a single conditional subtract (both terms
+ * are < Ns). Entries past Ns/2 are the conjugates of the stored half:
+ * e^{j*2*pi*i/Ns} = conj(e^{j*2*pi*(Ns-i)/Ns}).
+ */
+static inline Complex_t Ref_NextGrid(const HCA_Handle_t *hca, HCA_Channel_t *ch) {
+    const uint32_t ns = hca->ref_ns;
+    uint32_t i = (uint32_t)ch->ref_idx + ch->ref_step;
+    if (i >= ns) i -= ns;
+    ch->ref_idx = (uint16_t)i;
+
+    const uint32_t half = hca->ref_half;
+    const uint32_t j = (i <= half) ? i : (ns - i);
+    Complex_t r = hca->ref_table[j];
+    if (i > half) r.imag = -r.imag;
+    return r;
+}
+
+/**
+ * @brief Advance a channel's DDS accumulator by one sample and return its phasor.
+ */
+static inline Complex_t Ref_NextDds(HCA_Channel_t *ch) {
+    ch->current_angle += ch->angle_step;
+    Complex_t r;
+    HCA_getPhasor(ch->current_angle + ch->dds_comp, &r);
+    return r;
+}
+
+/** Delay compensation rounded to whole samples (Ns-grid path) */
+static int32_t Delay_Samples(void) {
+    return (int32_t)lroundf(HCA_DELAY_COMPENSATION_MULTIPLIER);
 }
 
 // ============================================================
@@ -241,9 +325,6 @@ void HCA_Init(HCA_Handle_t *hca,
               float switch_freq,
               uint8_t oversample_ratio,
               float out_limit) {
-
-    // Ensure sine LUT is ready
-    HCA_CreateLUTs();
 
     if (oversample_ratio < 1) oversample_ratio = 1;
 
@@ -264,9 +345,34 @@ void HCA_Init(HCA_Handle_t *hca,
     hca->integ_limit_fx = (int64_t)(integ_limit * HCA_INTEG_ONE);
 
     // Disperser
-    float N = loop_freq / fund_freq; // N = T/T_s = f_s / f 
-    hca->window_len = N;
-    hca->inv_window_len = 1.0f / (float)N;
+    float N = loop_freq / fund_freq; // N = T/T_s = f_s / f
+
+    // Reference path: exact Ns grid if N is (within tolerance) an integer
+    uint32_t ns = 0;
+#if HCA_ENABLE_NS_GRID
+    if ((N >= 1.5f) && (N < ((float)MAX_WINDOW_SIZE + 0.5f))) {   // false for NaN
+        uint32_t n_round = (uint32_t)(N + 0.5f);
+        if (fabsf(N - (float)n_round) <= (HCA_NS_INT_TOL * (float)n_round)) {
+            ns = n_round;
+        }
+    }
+#endif
+
+    if (ns != 0u) {
+        hca->ref_mode = HCA_REF_MODE_NS_GRID;
+        hca->ref_ns = (uint16_t)ns;
+        hca->ref_half = (uint16_t)(ns / 2u);
+        hca->window_len = (uint16_t)ns;
+        hca->inv_window_len = 1.0f / (float)ns;
+        Ref_BuildTable(hca, ns);
+    } else {
+        // v1 behaviour: truncated window, reciprocal of the exact N
+        hca->ref_mode = HCA_REF_MODE_DDS;
+        hca->ref_ns = 0;
+        hca->ref_half = 0;
+        hca->window_len = (uint16_t)N;
+        hca->inv_window_len = 1.0f / (float)N;
+    }
     hca->buf_head = 0;
 
     // Clear circular buffer
@@ -303,21 +409,33 @@ void HCA_Add_Channel(HCA_Handle_t *hca,
 
     // DDS phase increment: phase += omega * Ts * 2^32
     // For 0th harmonic (DC), harmonic_freq is 0, so angle_step becomes 0 (constant phase).
+    // Used only in HCA_REF_MODE_DDS.
     ch->angle_step = (uint32_t)((harmonic_freq * hca->sampling_time)
                                 * 4294967296.0f);
     ch->current_angle = 0;
+    // Delay compensation as a phase offset, wrapped modulo 2^32 in integer
+    ch->dds_comp = (uint32_t)(int64_t)llroundf((float)ch->angle_step
+                                               * HCA_DELAY_COMPENSATION_MULTIPLIER);
 
-    // Disperser window length calculation
-    // SPECIAL CASE FOR DC (Order 0):
-    // For DC, we cannot use 1/f since f=0.
-    // The DC component is the average value over one FUNDAMENTAL period.
-    // Therefore, for order 0, we use the fundamental frequency to calculate window size.
-    float freq_for_window = (order == 0) ? hca->fundamental_freq : harmonic_freq;
+    // Ns-grid index: harmonic k advances k mod Ns table entries per sample.
+    // The delay compensation (rounded to whole samples) is folded into the
+    // starting index. Like current_angle, the index starts at "sample 0" and
+    // is advanced before use, so the first HCA_Process call uses phase k*1.
+    // DC (order 0): step 0, index 0, phasor 1 + j0.
+    if (hca->ref_mode == HCA_REF_MODE_NS_GRID) {
+        const int64_t ns = (int64_t)hca->ref_ns;
+        const int64_t step = (int64_t)order % ns;
+        int64_t start = (step * (int64_t)Delay_Samples()) % ns;
+        if (start < 0) start += ns;
+        ch->ref_step = (uint16_t)step;
+        ch->ref_idx = (uint16_t)start;
+    } else {
+        ch->ref_step = 0;
+        ch->ref_idx = 0;
+    }
 
-    uint16_t Ns = (uint16_t)(1.0f /
-                   (freq_for_window * hca->sampling_time));
-
-    if (Ns > MAX_WINDOW_SIZE) Ns = MAX_WINDOW_SIZE;
+    // Disperser window: one fundamental period for every order (also DC),
+    // hca->window_len, set in HCA_Init.
 
     // Reset PI integrator
     Integ_Reset(ch);
@@ -325,9 +443,83 @@ void HCA_Add_Channel(HCA_Handle_t *hca,
     hca->active_channel_count++;
 }
 
-float HCA_Process(HCA_Handle_t *hca, float input_signal) {
+/**
+ * @brief Disperser + complex PI + assembler for one channel and one sample.
+ *
+ * @param rot_pos  the channel's reference phasor e^{j*k*w*t} for this sample
+ * @return         the channel's contribution to the output
+ */
+static inline float Channel_Step(const HCA_Handle_t *hca, HCA_Channel_t *ch,
+                                 float harmonic_step, Complex_t rot_pos) {
 
-    if (!is_lut_initialized) return 0.0f;
+    // ====================================================
+    // DISPERSER
+    // ====================================================
+    // Input -> Step -> Modulation
+
+    // 1. Modulation: x * e^{-jωt}
+    Complex_t modulated_val;
+    modulated_val.real = harmonic_step * rot_pos.real;
+    modulated_val.imag = harmonic_step * (-rot_pos.imag);
+
+    // 2. Sliding-window sum, Kahan-compensated: the sum never decays,
+    //    so plain float addition would let rounding error pile up.
+    Kahan_Add(&ch->current_val.real, &ch->current_val_comp.real, modulated_val.real);
+    Kahan_Add(&ch->current_val.imag, &ch->current_val_comp.imag, modulated_val.imag);
+
+    // ====================================================
+    // COMPLEX PI CONTROLLER
+    // ====================================================
+    // error_dq -> PI -> output_dq
+
+    Complex_t error_dq = ch->current_val;
+
+    // Proportional term
+    Complex_t prop_term = Complex_Mult(ch->Kp, error_dq);
+
+    // Integral term, fixed point: integrator += Ki*e*Ts
+    // Ki*e*Ts is formed directly in integrator units (Ts*2^40 folded into
+    // integ_step_scale) and accumulated in int64, where the sum is exact.
+    Complex_t ki_term = Complex_Mult(ch->Ki, error_dq);
+    float step_scale = hca->integ_step_scale;
+    int64_t limit_fx = hca->integ_limit_fx;
+
+    // Anti-windup saturation. No overflow possible before the clamp:
+    // |state| <= 2^47 and |increment| < 2^31.
+    ch->integ_fx_real = Integ_Clamp(
+        ch->integ_fx_real + Integ_Increment(ki_term.real * step_scale),
+        limit_fx);
+    ch->integ_fx_imag = Integ_Clamp(
+        ch->integ_fx_imag + Integ_Increment(ki_term.imag * step_scale),
+        limit_fx);
+
+    ch->integrator_state.real = Integ_ToFloat(ch->integ_fx_real);
+    ch->integrator_state.imag = Integ_ToFloat(ch->integ_fx_imag);
+
+    Complex_t output_dq =
+        Complex_Add(prop_term, ch->integrator_state);
+
+    // ====================================================
+    // ASSEMBLER
+    // ====================================================
+    // Inverse modulation and harmonic reconstruction
+
+    // 1. Rotate back: output_dq * e^{+jωt}
+    Complex_t rotated_val =
+        Complex_Mult(output_dq, rot_pos);
+
+    // 2. Take real part and scale
+    // SPECIAL CASE FOR DC (Order 0):
+    // For AC harmonics, the complex phasor representation splits amplitude into
+    // two counter-rotating vectors (Euler's formula), requiring a gain of 2.0
+    // to reconstruct the original amplitude.
+    // For DC (Order 0), there is no splitting (cos(0)=1), so the gain must be 1.0.
+    float current_gain = (ch->harmonic_order == 0) ? 1.0f : 2.0f;
+
+    return rotated_val.real * current_gain;
+}
+
+float HCA_Process(HCA_Handle_t *hca, float input_signal) {
 
     float total_u_t = 0.0f;
 
@@ -341,92 +533,17 @@ float HCA_Process(HCA_Handle_t *hca, float input_signal) {
     hca->buffer[hca->buf_head] = input_signal;
     hca->buf_head = (hca->buf_head + 1) & WINDOW_MASK;
 
-    for (int i = 0; i < hca->active_channel_count; i++) {
-
-        HCA_Channel_t *ch = &hca->channels[i];
-
-        // ----------------------------------------------------
-        // DDS phase update
-        // ----------------------------------------------------
-        ch->current_angle += ch->angle_step;
-
-        // Phase-compensated rotating phasor
-        Complex_t rot_pos = {0.0f, 0.0f};
-        HCA_getPhasor(
-            ch->current_angle +
-            ch->angle_step * HCA_DELAY_COMPENSATION_MULTIPLIER,
-            &rot_pos
-        );
-
-        // ====================================================
-        // DISPERSER
-        // ====================================================
-        // Input -> Step -> Modulation
-
-        // 1. Modulation: x * e^{-jωt}
-        Complex_t modulated_val;
-        modulated_val.real = harmonic_step * rot_pos.real;
-        modulated_val.imag = harmonic_step * (-rot_pos.imag);
-
-        // 2. Sliding-window sum, Kahan-compensated: the sum never decays,
-        //    so plain float addition would let rounding error pile up.
-        Kahan_Add(&ch->current_val.real, &ch->current_val_comp.real, modulated_val.real);
-        Kahan_Add(&ch->current_val.imag, &ch->current_val_comp.imag, modulated_val.imag);
-
-        // ====================================================
-        // COMPLEX PI CONTROLLER
-        // ====================================================
-        // error_dq -> PI -> output_dq
-
-        Complex_t error_dq = ch->current_val;
-
-        // Proportional term
-        Complex_t prop_term = Complex_Mult(ch->Kp, error_dq);
-
-        // Integral term, fixed point: integrator += Ki*e*Ts
-        // Ki*e*Ts is formed directly in integrator units (Ts*2^40 folded into
-        // integ_step_scale) and accumulated in int64, where the sum is exact.
-        Complex_t ki_term = Complex_Mult(ch->Ki, error_dq);
-        float step_scale = hca->integ_step_scale;
-        int64_t limit_fx = hca->integ_limit_fx;
-
-        // Anti-windup saturation. No overflow possible before the clamp:
-        // |state| <= 2^47 and |increment| < 2^31.
-        ch->integ_fx_real = Integ_Clamp(
-            ch->integ_fx_real + Integ_Increment(ki_term.real * step_scale),
-            limit_fx);
-        ch->integ_fx_imag = Integ_Clamp(
-            ch->integ_fx_imag + Integ_Increment(ki_term.imag * step_scale),
-            limit_fx);
-
-        ch->integrator_state.real = Integ_ToFloat(ch->integ_fx_real);
-        ch->integrator_state.imag = Integ_ToFloat(ch->integ_fx_imag);
-
-        Complex_t output_dq =
-            Complex_Add(prop_term, ch->integrator_state);
-
-        // ====================================================
-        // ASSEMBLER
-        // ====================================================
-        // Inverse modulation and harmonic reconstruction
-
-        // 1. Rotate back: output_dq * e^{+jωt}
-        Complex_t rotated_val =
-            Complex_Mult(output_dq, rot_pos);
-
-        // 2. Take real part and scale
-        // SPECIAL CASE FOR DC (Order 0):
-        // For AC harmonics, the complex phasor representation splits amplitude into 
-        // two counter-rotating vectors (Euler's formula), requiring a gain of 2.0 
-        // to reconstruct the original amplitude.
-        // For DC (Order 0), there is no splitting (cos(0)=1), so the gain must be 1.0.
-        float current_gain = (ch->harmonic_order == 0) ? 1.0f : 2.0f;
-        
-        float channel_out =
-            rotated_val.real * current_gain;
-
-        // 3. Sum all harmonic channels
-        total_u_t += channel_out;
+    // The mode is fixed per handle, so test it once, outside the channel loop
+    if (hca->ref_mode == HCA_REF_MODE_NS_GRID) {
+        for (int i = 0; i < hca->active_channel_count; i++) {
+            HCA_Channel_t *ch = &hca->channels[i];
+            total_u_t += Channel_Step(hca, ch, harmonic_step, Ref_NextGrid(hca, ch));
+        }
+    } else {
+        for (int i = 0; i < hca->active_channel_count; i++) {
+            HCA_Channel_t *ch = &hca->channels[i];
+            total_u_t += Channel_Step(hca, ch, harmonic_step, Ref_NextDds(ch));
+        }
     }
 
     // Output saturation
@@ -436,6 +553,16 @@ float HCA_Process(HCA_Handle_t *hca, float input_signal) {
         total_u_t = -hca->output_limit;
 
     return total_u_t;
+}
+
+uint8_t HCA_GetRefMode(const HCA_Handle_t *hca) {
+    if (!hca) return HCA_REF_MODE_DDS;
+    return hca->ref_mode;
+}
+
+uint16_t HCA_GetRefNs(const HCA_Handle_t *hca) {
+    if (!hca || (hca->ref_mode != HCA_REF_MODE_NS_GRID)) return 0;
+    return hca->ref_ns;
 }
 
 void HCA_UpdateChannel(HCA_Handle_t *hca,

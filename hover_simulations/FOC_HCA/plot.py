@@ -9,7 +9,7 @@ yazılır.
 foc_hca_faz_akimi.png  : faz-A akımı, kararlı-hal penceresinden iki periyot,
                          HCA kapalı/açık (ham ve 2 kHz alçak geçiren)
 foc_hca_fft.png        : faz-A akımı FFT'si, 5. ve 7. harmonik işaretli, THD
-foc_hca_dq.png         : i_d, i_q dalgalanması (40 kHz kontrol örnekleri)
+foc_hca_dq.png         : i_d, i_q dalgalanması (30 kHz kontrol örnekleri)
 foc_hca_tork_hiz.png   : tork ve hız dalgalanması
 foc_hca_cikis.png      : HCA çıkışları (u_α, u_β, hca_ctl, 5./7. harmonik
                          genlikleri)
@@ -23,8 +23,8 @@ std (RMS dalgalanma) ve bunların ortalamaya oranı.
 MATLAB'da kaydedilen faz akımları 2 kHz birinci derece alçak geçiren
 süzgeçten (Low-Pass Filter 1) geçer; tork, kontrolcünün dq akımlarından
 hesaplanıp 1.5·Current_BW (3.77 kHz) süzgeçten geçer. Hover akımları ham
-(20 kHz PWM dalgalanması dahil) olduğundan akım metrikleri hem ham hem 2 kHz
-süzgeçli verilir; tork/hız için ham değerler ve 40 kHz kontrol anlarındaki
+(15 kHz PWM dalgalanması dahil) olduğundan akım metrikleri hem ham hem 2 kHz
+süzgeçli verilir; tork/hız için ham değerler ve 30 kHz kontrol anlarındaki
 (PWM tepe/çukur = dalgalanmasız ortalama) örnekler ayrı ayrı verilir.
 """
 import os
@@ -39,7 +39,7 @@ FE = 100.0                 # temel elektriksel frekans [Hz] (1500 rpm, p = 4)
 W_FINAL = 50 * np.pi       # [rad/s]
 T_WIN = (0.6, 0.7)         # kararlı-hal penceresi [s] (10 temel periyot)
 FS = 1e6                   # MATLAB: Fs = 1/pmsm.T_s
-T_CTRL = 25e-6             # 40 kHz kontrol saati
+T_CTRL = 1 / 30000         # 30 kHz kontrol saati
 HARM = [3, 5, 7, 9, 11, 13]
 F_LPF = 2000.0             # MATLAB faz akımı kayıt süzgeci
 RPM = 60 / (2 * np.pi)
@@ -128,7 +128,7 @@ def analyse(r):
         f, a = spectrum(x)
         a1, hs, thd = harmonics(f, a)
         res[key] = {"f": f, "a": a, "a1": a1, "h": hs, "thd": thd}
-    # tork / hız: ham (1 MHz ızgara) ve 40 kHz kontrol anları
+    # tork / hız: ham (1 MHz ızgara) ve 30 kHz kontrol anları
     tw = res["tg"]
     tk = np.arange(np.ceil(T_WIN[0] / T_CTRL), np.floor(T_WIN[1] / T_CTRL)) * T_CTRL
     res["tk"] = tk
@@ -165,6 +165,12 @@ def red(a, b):
     return 100 * (1 - b / a) if a != 0 else float("nan")
 
 
+def expected_ticks(t_end):
+    """Tikler k·T_CTRL anlarında (double); t_end'i aşmayanların sayısı."""
+    k = np.arange(int(t_end / T_CTRL) + 3)
+    return int(np.count_nonzero(k * T_CTRL <= t_end))
+
+
 lines = []
 pr = lines.append
 pr(f"pencere {T_WIN[0]:.2f}–{T_WIN[1]:.2f} s, fe = {FE:g} Hz, Fs = {FS / 1e6:g} MHz")
@@ -172,7 +178,7 @@ for k in ("off", "on"):
     r = R[k]
     pr(f"[{k}] {len(r['t'])} satır, t_son = {r['t'][-1]:.4f} s, HCA_Process çağrısı "
        f"{int(r['calls'][-1])} (tekrar {int(r['reps'][-1])}, tekil {int(r['calls'][-1] - r['reps'][-1])}, "
-       f"beklenen {int(round(r['t'][-1] / T_CTRL)) + 1})")
+       f"beklenen {expected_ticks(r['t'][-1])})")
 for key, name in (("raw", "ham"), ("lpf", "2 kHz LPF (MATLAB kaydı gibi)")):
     o, n = A["off"][key], A["on"][key]
     pr(f"Faz-A akımı, {name}:")
@@ -181,9 +187,9 @@ for key, name in (("raw", "ham"), ("lpf", "2 kHz LPF (MATLAB kaydı gibi)")):
         pr(f"  {h:2d}. harmonik kapalı {1e3 * o['h'][h]:8.3f} mA  açık {1e3 * n['h'][h]:8.3f} mA"
            f"  azalma {red(o['h'][h], n['h'][h]):6.1f} %")
     pr(f"  THD(3..13)   kapalı {o['thd']:.3f} %   açık {n['thd']:.3f} %   azalma {red(o['thd'], n['thd']):.1f} %")
-for key, name, unit in (("te_rip_raw", "Tork, ham", "N·m"), ("te_rip_k", "Tork, 40 kHz örnek", "N·m"),
-                        ("rpm_rip_raw", "Hız, ham", "rpm"), ("rpm_rip_k", "Hız, 40 kHz örnek", "rpm"),
-                        ("id_rip_k", "i_d, 40 kHz örnek", "A"), ("iq_rip_k", "i_q, 40 kHz örnek", "A")):
+for key, name, unit in (("te_rip_raw", "Tork, ham", "N·m"), ("te_rip_k", "Tork, 30 kHz örnek", "N·m"),
+                        ("rpm_rip_raw", "Hız, ham", "rpm"), ("rpm_rip_k", "Hız, 30 kHz örnek", "rpm"),
+                        ("id_rip_k", "i_d, 30 kHz örnek", "A"), ("iq_rip_k", "i_q, 30 kHz örnek", "A")):
     o, n = A["off"][key], A["on"][key]
     pr(f"{name}: ort {o['ort']:.4f} / {n['ort']:.4f} {unit}; tepe-tepe {o['tt']:.4f} / {n['tt']:.4f} "
        f"(azalma {red(o['tt'], n['tt']):.1f} %); std {o['std']:.5f} / {n['std']:.5f} "
@@ -202,7 +208,7 @@ with open(os.path.join(out, "metrics.txt"), "w") as fh:
 # ── Grafikler ────────────────────────────────────────────────────────────────
 C_OFF, C_ON = "tab:blue", "tab:red"
 L_OFF, L_ON = "HCA kapalı", "HCA açık"
-SUB = "310 V, 20 kHz SVPWM, 1.5 µs ölü zaman, 40 kHz kontrolcü, 1500 rpm, 3 N·m"
+SUB = "310 V, 15 kHz SVPWM, 2 µs ölü zaman, 30 kHz kontrolcü, 1500 rpm, 3 N·m"
 
 
 def finish(ax, loc="upper right"):
@@ -267,7 +273,7 @@ ax[0].set_ylabel("i_d [A]")
 ax[1].set_ylabel("i_q [A]")
 ax[1].set_xlabel("Zaman [ms]")
 finish(ax[0]); finish(ax[1])
-ax[0].set_title("dq akım dalgalanması, 40 kHz kontrol anlarında örneklenmiş (PWM tepe/çukur)", fontsize=10)
+ax[0].set_title("dq akım dalgalanması, 30 kHz kontrol anlarında örneklenmiş (PWM tepe/çukur)", fontsize=10)
 save(fig, "foc_hca_dq.png")
 
 # 4) tork ve hız
@@ -277,7 +283,7 @@ for k, c in (("off", C_OFF), ("on", C_ON)):          # ham (PWM dalgalı) arkada
 for k, c, lab in (("off", C_OFF, L_OFF), ("on", C_ON, L_ON)):
     a = A[k]
     ax[0].plot(a["tk"] * 1e3, a["te_k"], lw=1.1, color=c,
-               label=f"{lab}: 40 kHz örnek tepe-tepe {a['te_rip_k']['tt'] * 1e3:.1f} mN·m, "
+               label=f"{lab}: 30 kHz örnek tepe-tepe {a['te_rip_k']['tt'] * 1e3:.1f} mN·m, "
                      f"6·fe bileşeni {a['te6'] * 1e3:.2f} mN·m (soluk: ham)")
     ax[1].plot(a["tg"] * 1e3, a["wdev_raw"] * RPM, lw=0.9, color=c,
                label=f"{lab}: tepe-tepe {a['rpm_rip_raw']['tt']:.4f} rpm, std {a['rpm_rip_raw']['std']:.4f} rpm")

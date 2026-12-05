@@ -25,22 +25,25 @@
 \section{Giriş}
 
 İç mıknatıslı senkron motorun (IPMSM) kaskad PI ile alan yönlendirmeli hız
-kontrolü, 310~V DC baradan beslenen ideal üç fazlı köprü ve 20~kHz min-max
+kontrolü, 310~V DC baradan beslenen ideal üç fazlı köprü ve 15~kHz min-max
 SVPWM ile Hover~v0.9.0'da simüle edilmiştir
-(\texttt{hover\_simulations/FOC/foc.hvr}). Kontrolcü 40~kHz örnekleme saatinde
+(\texttt{hover\_simulations/FOC/foc.hvr}). Kontrolcü 30~kHz örnekleme saatinde (PWM periyodu başına iki kez)
 çalışır; motor 100~ms'de 314~rad/s'ye hızlandırılır, ardından mile 3~N\,m yük
 yumuşak geçişle bindirilir.
 
 \section{FOC Blok Şeması}
 
 Şekil~\ref{fig:blok} modeli gösterir. Kesikli çerçevedeki bloklar
-\texttt{.clock(mcu, 25u)} saatine bağlı dijital modüllerdir: her tikte
-($t = k \cdot 25$~\textmu s) zincirin tamamı tek geçişte hesaplanır, çıkışlar bir
+\texttt{.clock(mcu, 3.3333333333333335e-5)} saatine ($T = 1/30000$~s
+$\approx 33{,}33$~\textmu s; \texttt{.clock} yalnızca sayısal sabit kabul
+ettiğinden $1/30000$'e en yakın double yazılmıştır) bağlı dijital
+modüllerdir: her tikte ($t = k \cdot T$) zincirin tamamı tek geçişte hesaplanır, çıkışlar bir
 sonraki tike kadar tutulur (sıfırıncı derece tutma). PWM karşılaştırıcısı ve
 yük torku saatsizdir, her çözücü adımında değerlendirilir; \texttt{.zcd} her
 PWM kenarını tam yerine koyar. Taşıyıcı $t = 0$'da $-1$'den başladığından
 (\texttt{triangle\_carrier}) tikler taşıyıcının vadi (çift $k$) ve tepe
-(tek $k$) anlarına denk gelir. Motor modeli $i_d$, $i_q$, $\theta_e$ ve
+(tek $k$) anlarına denk gelir; 15\,000 tikin tamamı çözücü adımlarına
+oturur ve tik anlarında taşıyıcı $\pm 1$'den en çok $4 \cdot 10^{-12}$ sapar. Motor modeli $i_d$, $i_q$, $\theta_e$ ve
 $\omega$'yı doğrudan verir; yani akım ve konum ölçümü idealdir (ölçülen faz
 akımlarından Clarke/Park dönüşümü yoktur).
 
@@ -79,7 +82,7 @@ akımlarından Clarke/Park dönüşümü yoktur).
 
   % ── Alt sıra: güç katı ve motor ──────────────────────────────
   \node[blk, minimum width=3.0cm] (pwm) at (24.3,-5.6)
-      {min-max SVPWM\\20 kHz üçgen taşıyıcı\\(saatsiz, \texttt{.zcd})};
+      {min-max SVPWM\\15 kHz üçgen taşıyıcı\\(saatsiz, \texttt{.zcd})};
   \node[blk, minimum width=3.0cm] (inv) at (19.6,-5.6)
       {İdeal 3 fazlı köprü\\$V_{dc} = 310$ V\\(DC bara)};
   \node[blk, minimum width=3.2cm, minimum height=1.6cm] (mot) at (14.2,-5.6)
@@ -124,14 +127,14 @@ akımlarından Clarke/Park dönüşümü yoktur).
   \draw[->] ($(mot.north)+(0.8,0)$) |- ++(0,1.4) coordinate (t1)
       -- (t1 -| ipark) node[lbl, pos=0.5, above] {$\theta_e$} -- (ipark.south);
 
-  % ── 40 kHz saat bölgesi ───────────────────────────────────────
+  % ── 30 kHz saat bölgesi ───────────────────────────────────────
   \node[draw, dashed, thick, rounded corners=4pt, inner sep=8pt,
         fit=(ref) (spi) (mtpa) (pid) (piq) (ipark) (iclarke) (scale)] (clk) {};
   \node[anchor=south west, font=\small\bfseries] at (clk.north west)
-      {dijital kontrolcü, 40 kHz (\texttt{.clock(mcu, 25u)}, @mcu)};
+      {dijital kontrolcü, 30 kHz ($T = 1/30000$ s, \texttt{@mcu})};
 \end{tikzpicture}%
 }
-\caption{FOC modelinin blok şeması. Kesikli çerçeve: 40~kHz saate bağlı
+\caption{FOC modelinin blok şeması. Kesikli çerçeve: 30~kHz saate bağlı
 kontrolcü blokları. Geri beslemeler motor modelinden doğrudan alınır (ideal
 ölçüm). MTPA: $i_d = \frac{\psi_m}{2\Delta L} - \sqrt{\left(\frac{\psi_m}{2\Delta L}\right)^2 + i_q^2}$,
 $\Delta L = L_q - L_d$.}
@@ -168,7 +171,7 @@ Parametre & Değer \\
 DC bara gerilimi $V_{dc}$       & 310 V (ideal kaynak) \\
 Köprü                           & İdeal üç fazlı, anahtarlama fonksiyonu, ölü zaman yok \\
 Modülasyon                      & Min-max sıfır dizi eklemeli taşıyıcı PWM (SVPWM eşdeğeri) \\
-Anahtarlama frekansı            & 20 kHz, simetrik üçgen taşıyıcı \\
+Anahtarlama frekansı            & 15 kHz, simetrik üçgen taşıyıcı \\
 Doğrusal bölge sınırı           & $V_{dc}/\sqrt{3} = 179$ V tepe (faz) \\
 \bottomrule
 \end{tabular}
@@ -181,7 +184,7 @@ Doğrusal bölge sınırı           & $V_{dc}/\sqrt{3} = 179$ V tepe (faz) \\
 \toprule
 Parametre & Değer \\
 \midrule
-Örnekleme saati              & 40 kHz ($T = 25$ \textmu s), PWM periyodu başına 2 örnek \\
+Örnekleme saati              & 30 kHz ($T = 33{,}33$ \textmu s), PWM periyodu başına 2 örnek (tepe, vadi) \\
 Hız PI                       & $K_p = 0{,}1727$ A\,s/rad, $K_i = 6{,}108$ A/rad \\
 Hız PI çıkış sınırı          & $i_{q,\mathrm{cmd}} \in [-10, 10]$ A (integratör sınırsız) \\
 $d$-ekseni akım PI           & $K_p = 99{,}21$ V/A, $K_i = 18849{,}5$ V/(A\,s) \\
@@ -215,7 +218,7 @@ Simülasyon süresi & 500 ms \\
 
 \section{Sonuçlar}
 
-Koşu 719\,056 zaman adımı sürdü. Ortalamalar zamana göre ağırlıklıdır
+Koşu 661\,936 zaman adımı sürdü. Ortalamalar zamana göre ağırlıklıdır
 (değişken adım); güç dengesi 400--500~ms penceresinde
 $P_{\mathrm{bara}} = V_{dc} \cdot \overline{-I(\mathrm{vbus})}$,
 $P_{\mathrm{mil}} = \overline{T_{em}\,\omega}$,
@@ -223,7 +226,7 @@ $P_{\mathrm{Cu}} = 1{,}5\,R_s\,\overline{(i_d^2 + i_q^2)}$ ile hesaplanmıştır
 Başlık değerleri \texttt{foc.hvr} açıklamasındaki ``Expected result''
 bölümündendir: eski motor parametreleri ($R_s = 3$~$\Omega$,
 $L_d = 15{,}79$~mH, $L_q = 19{,}41$~mH, $\psi_m = 95{,}5$~mWb), saatsiz
-kontrolcü ve 200~ms'de sert 3~N\,m yük basamağı için verilmişlerdir; bu
+kontrolcü, 20~kHz PWM ve 200~ms'de sert 3~N\,m yük basamağı için verilmişlerdir; bu
 yüzden doğrudan karşılaştırılamaz, yalnızca yön gösterir.
 
 \begin{table}[H]
@@ -234,27 +237,27 @@ yüzden doğrudan karşılaştırılamaz, yalnızca yön gösterir.
 Büyüklük & Ölçülen & Başlık (eski) \\
 \midrule
 Rampada en büyük hız gecikmesi        & 27,0 rad/s @ 20,2 ms & 27,4 rad/s @ 20 ms \\
-Rampada $i_q$ tepe                    & 8,20 A @ 38,8 ms     & 8,6 A \\
-Rampaya yetişme                       & yetişmiyor; en küçük fark 0,33 rad/s @ 90 ms & 85 ms \\
+Rampada $i_q$ tepe                    & 8,21 A @ 38,9 ms     & 8,6 A \\
+Rampaya yetişme                       & yetişmiyor; en küçük fark 0,30 rad/s @ 90 ms & 85 ms \\
 30--95 ms ortalama $i_q$ / $i_d$      & 7,61 A / $-2{,}06$ A & 7,94 A / $-2{,}12$ A \\
 30--95 ms ortalama $T_{em}$           & 4,90 N\,m            & 4,92 N\,m \\
 Rampa sonu tepe hız                   & 342,4 rad/s @ 120,4 ms (\%9,0) & 343,0 rad/s @ 120 ms (\%9,2) \\
 $\pm 1{,}5$ rad/s bandına dönüş       & 178 ms               & 180 ms \\
-Frenlemede en küçük $i_q$ / bara akımı (1 ms ort.) & $-1{,}54$ A / $-0{,}93$ A & işaret değiştirir \\
+Frenlemede en küçük $i_q$ / bara akımı (1 ms ort.) & $-1{,}55$ A / $-0{,}93$ A & işaret değiştirir \\
 Yük geçişinde en düşük hız            & 297,8 rad/s @ 249,6 ms ($-16{,}2$) & 294,0 rad/s @ 220 ms ($-20$), sert basamak \\
 $\pm 0{,}5$ rad/s bandına dönüş       & 312 ms               & 322 ms (sert basamak) \\
 400--500 ms ortalama $\omega$         & 314,00 rad/s         & 314,00 rad/s \\
 400--500 ms ortalama $i_q$ / $i_d$    & 4,89 A / $-0{,}93$ A & 5,08 A / $-0{,}95$ A \\
 MTPA $i_d$ ($i_q$ ortalamasından)     & $-0{,}93$ A          & $-1{,}00$ A \\
 400--500 ms ortalama $T_{em}$         & 3,015 N\,m           & 3,02 N\,m \\
-Bara gücü                             & 1062,6 W             & 1068,6 W \\
+Bara gücü                             & 1062,3 W             & 1068,6 W \\
 Mil gücü $T_{em}\,\omega$             & 946,8 W              & 947,0 W \\
 Bakır kaybı                           & 115,3 W              & 120,2 W \\
-Denge artığı (bara $-$ mil $-$ bakır) & 0,4 W                & 1,4 W \\
-$i_q$ dalgalanması (400--500 ms, tepe-tepe) & 0,10 A         & 0,11 A \\
+Denge artığı (bara $-$ mil $-$ bakır) & 0,2 W                & 1,4 W \\
+$i_q$ dalgalanması (400--500 ms, tepe-tepe) & 0,14 A         & 0,11 A \\
 \bottomrule
 \end{tabular}
-\caption{Ölçülen temel büyüklükler (40~kHz saatli kontrolcü, yumuşak yük
+\caption{Ölçülen temel büyüklükler (15~kHz PWM, 30~kHz saatli kontrolcü, yumuşak yük
 geçişi) ve \texttt{foc.hvr} başlığındaki eski değerler.}
 \label{tab:sonuc}
 \end{table}
@@ -307,7 +310,7 @@ $T_{em} = 3{,}015$~N\,m = yük + $B\omega$.}
 \begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{figures/foc/foc_bara_akimi.png}
-\caption{DC bara akımı $-I(\mathrm{vbus})$: ham (20~kHz kıyılmış) ve 1~ms
+\caption{DC bara akımı $-I(\mathrm{vbus})$: ham (15~kHz kıyılmış) ve 1~ms
 kayan ortalama. Rampa sonrası frenlemede ortalama negatiftir (enerji baraya
 döner); kararlı halde 3,43~A.}
 \label{fig:bara}

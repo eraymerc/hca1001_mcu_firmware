@@ -8,7 +8,7 @@ foc_hiz.png        : ω ve ω_ref (rad/s, sağ eksende rpm)
 foc_dq_akim.png    : i_d ve i_q (MTPA: tork istendikçe i_d negatife iner)
 foc_tork.png       : elektromanyetik tork ve yük torku (200–250 ms yükseltilmiş
                      kosinüs ile yumuşak geçiş)
-foc_bara_akimi.png : DC bara akımı −I(vbus), ham (20 kHz kıyılmış) ve
+foc_bara_akimi.png : DC bara akımı −I(vbus), ham (15 kHz kıyılmış) ve
                      kayan ortalama
 foc_genel.png      : dördü alt alta, ortak zaman ekseni
 
@@ -28,8 +28,8 @@ B_VISC = 50e-6
 VDC = 310.0
 W_FINAL, T_RAMP = 314.0, 0.1
 T_LOAD, T_START, T_RISE = 3.0, 0.2, 0.05
-F_SW = 20e3
-AVG_WIN = 1e-3            # bara akımı kayan ortalama penceresi [s] (20 PWM periyodu)
+F_SW = 15e3
+AVG_WIN = 1e-3            # bara akımı kayan ortalama penceresi [s] (15 PWM periyodu)
 
 path = sys.argv[1] if len(sys.argv) > 1 else "simulation_output.csv"
 out = sys.argv[2] if len(sys.argv) > 2 else os.path.dirname(os.path.abspath(__file__))
@@ -183,12 +183,12 @@ def finish(ax, loc="upper right"):
         ax.legend(loc=loc, fontsize=8)
 
 
-TITLE = "IPMSM FOC hız kontrolü — 310 V bara, 20 kHz min-max SVPWM, 40 kHz kontrolcü"
+TITLE = "IPMSM FOC hız kontrolü — 310 V bara, 15 kHz min-max SVPWM, 30 kHz kontrolcü"
 singles = [
     (draw_speed, "foc_hiz.png", "Rotor hızı ve referans", "lower right"),
     (draw_dq, "foc_dq_akim.png", "dq akımları (MTPA)", "upper right"),
     (draw_torque, "foc_tork.png", "Elektromanyetik tork", "upper right"),
-    (draw_bus, "foc_bara_akimi.png", "DC bara akımı (20 kHz kıyılmış ve ortalaması)", "upper right"),
+    (draw_bus, "foc_bara_akimi.png", "DC bara akımı (15 kHz kıyılmış ve ortalaması)", "upper right"),
 ]
 for fn, name, title, loc in singles:
     fig, ax = plt.subplots(figsize=(11, 4.2))

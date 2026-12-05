@@ -1,0 +1,480 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[turkish]{babel}
+\usepackage{textcomp}
+\usepackage{booktabs}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath}
+\usepackage{icomma}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{pdflscape}
+\usepackage{tikz}
+\usetikzlibrary{babel,positioning,arrows.meta,calc,fit}
+\usepackage{array}
+\AtBeginDocument{\shorthandoff{=}}
+\setlength{\emergencystretch}{2em}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+
+\title{IPMSM FOC + Harmonik Kontrol Dizisi (HCA) ile Ölü Zaman Kompanzasyonu -- Hover Simülasyonu}
+\date{}
+
+\begin{document}
+
+\maketitle
+
+\section{Giriş}
+
+İç mıknatıslı senkron motorun (IPMSM) alan yönlendirmeli hız kontrolü,
+310~V bara, 15~kHz min-max SVPWM, 2~\textmu s ölü zamanlı anahtarlamalı
+köprü ve 30~kHz kontrolcü (PWM periyodu başına iki örnek) ile Hover~v0.9.0'da simüle edilmiştir
+(\texttt{hover\_simulations/FOC\_HCA/}). Ölü zamanın ürettiği 5.\ ve 7.\
+harmonik akımları, $\alpha\beta$ ekseninde çalışan iki Harmonik Kontrol Dizisi
+(HCA) bastırır. Model, MATLAB/\allowbreak Simulink projesinin
+(\texttt{hover\_simulations/old matlab/ipmsm\_foc\_hca}) bizim donanıma
+uyarlanmış karşılığıdır. HCA yeniden yazılmamıştır: tek fazlı STM32
+yazılımının C kütüphanesi (\texttt{hca\_lib.c}) \texttt{importc} ve bir C++
+sarmalayıcı üzerinden doğrudan çağrılır. Aynı sürücü HCA kapalı
+(\texttt{foc\_hca\_off.hvr}) ve açık (\texttt{foc\_hca.hvr}) olarak, birebir
+aynı koşullarda iki kez koşturulmuştur.
+
+\section{Blok Şeması}
+
+Şekil~\ref{fig:blok} modeli gösterir. Kesikli çerçevedeki bloklar
+\texttt{.clock(mcu, 33.333333333333333u)} saatine bağlı dijital modüllerdir; her tikte
+($t = k/30\,\mathrm{kHz} = k \cdot 33{,}33$~\textmu s, PWM taşıyıcısının tepe ve vadi anları) tek
+geçişte hesaplanır, çıkışları bir sonraki tike kadar tutulur. SVPWM
+karşılaştırıcısı ve ölü zaman modülleri saatsizdir: taşıyıcı kenarlarını
+\texttt{.zcd}, ölü zaman sonundaki açılmaları ise zaman kırılma noktaları tam
+yerine koyar. Motor modeli $i_d$, $i_q$, $\theta_e$ ve $\omega$'yı doğrudan
+verir (ideal, PWM ile eşzamanlı ölçüm); HCA'nın kullandığı $i_\alpha$,
+$i_\beta$ bunlardan ters Park ile elde edilir.
+
+\begin{landscape}
+\begin{figure}[p]
+\centering
+\resizebox{\linewidth}{!}{%
+\begin{tikzpicture}[
+    font=\small,
+    >={Stealth[length=2.2mm]},
+    blk/.style={draw, thick, rounded corners=1pt, align=center,
+                minimum height=1.25cm, inner sep=3pt, fill=white},
+    cblk/.style={blk, fill=black!8, double, double distance=1pt},
+    sum/.style={draw, thick, circle, minimum size=5mm, inner sep=0pt, fill=white},
+    lbl/.style={font=\footnotesize, inner sep=1.5pt},
+  ]
+  % ── Üst sıra: hız ve akım döngüleri ──────────────────────────
+  \node[blk] (ref) at (0,0)
+      {Hız referansı\\rampa $0 \to 1500$ rpm\\$0$--$100$ ms};
+  \node[sum] (sw) at (3.4,0) {};
+  \node[blk] (spi) at (5.8,0)
+      {Hız PI\\$K_p = 2{,}109$\\$K_i = 794{,}2$\\sınır $\pm 6{,}5$ A};
+  \node[blk, minimum height=2.9cm] (mtpa) at (9.7,0)
+      {MTPA\\[2pt]$i_{d,\mathrm{ref}} = f(i_{q,\mathrm{cmd}})$\\$i_{q,\mathrm{ref}}$};
+  \node[sum] (sd) at (12.7,1.1) {};
+  \node[sum] (sq) at (13.5,-1.1) {};
+  \node[blk] (pid) at (16.4,1.1)
+      {$d$ akım PI\\$K_p = 118{,}4$, $K_i = 23373$\\+ dekuplaj};
+  \node[blk] (piq) at (16.4,-1.1)
+      {$q$ akım PI\\$K_p = 148{,}5$, $K_i = 23373$\\+ dekuplaj};
+  \node[blk, minimum width=1.9cm, minimum height=3.4cm] (ipark) at (20.2,0)
+      {Ters\\Park\\$dq \to \alpha\beta$};
+  \node[sum] (sab) at (22.7,0) {};
+  \node[blk, minimum width=1.9cm, minimum height=3.4cm] (iclarke) at (24.8,0)
+      {Ters\\Clarke\\$\alpha\beta \to abc$};
+  \node[blk, minimum width=1.9cm, minimum height=3.4cm] (scale) at (27.6,0)
+      {Ölçekleme\\[2pt]$\dfrac{v^*}{V_{dc}/2}$};
+
+  % ── HCA ve devreye alma ───────────────────────────────────────
+  \node[cblk, minimum height=1.7cm] (hca) at (22.7,-3.7)
+      {HCA $\alpha$ ve HCA $\beta$\\5.\ ve 7.\ harmonik, $N = 300$\\C kodu: \texttt{hca\_lib.c}\\(\texttt{importc} + sarmalayıcı)};
+  \node[blk, minimum height=1.7cm] (en) at (16.8,-3.7)
+      {Devreye alma\\$|\Delta n| \le 100$ rpm, 50 ms\\rampa 20/s, $t \ge 0{,}25$ s};
+
+  % ── Alt sıra: güç katı ve motor ──────────────────────────────
+  \node[blk] (pwm) at (27.6,-8.0)
+      {min-max SVPWM\\15 kHz taşıyıcı\\(saatsiz, \texttt{.zcd})};
+  \node[blk] (dt) at (23.6,-8.0)
+      {\texttt{DeadTime}\\2 \textmu s\\(3 bacak, saatsiz)};
+  \node[blk] (inv) at (19.4,-8.0)
+      {Anahtarlamalı köprü\\$V_{dc} = 310$ V\\$R_{on}/R_{off}$ + diyot};
+  \node[blk, minimum width=3.8cm, minimum height=1.6cm] (mot) at (14.3,-8.0)
+      {IPMSM\\$R_s,\ L_d,\ L_q,\ \psi_m,\ p = 4$\\$J,\ B$};
+  \node[blk] (load) at (14.3,-10.9)
+      {Yük torku\\3 N\,m, 150--200 ms\\(yükseltilmiş kosinüs)};
+
+  % ── İleri yol ──────────────────────────────────────────────────
+  \draw[->] (ref) -- node[lbl, above] {$\omega_{\mathrm{ref}}$} (sw);
+  \node[lbl, above left] at (sw.west) {$+$};
+  \draw[->] (sw) -- (spi);
+  \draw[->] (spi) -- node[lbl, above] {$i_{q,\mathrm{cmd}}$} (mtpa);
+  \draw[->] (mtpa.east |- sd) -- node[lbl, above, pos=0.4] {$i_{d,\mathrm{ref}}$} (sd);
+  \draw[->] (mtpa.east |- sq) -- node[lbl, above, pos=0.35] {$i_{q,\mathrm{ref}}$} (sq);
+  \node[lbl, above left] at (sd.west) {$+$};
+  \node[lbl, above left] at (sq.west) {$+$};
+  \draw[->] (sd) -- (pid);
+  \draw[->] (sq) -- (piq);
+  \draw[->] (pid.east) -- node[lbl, above] {$v_d^*$} (pid.east -| ipark.west);
+  \draw[->] (piq.east) -- node[lbl, above] {$v_q^*$} (piq.east -| ipark.west);
+  \draw[->] (ipark) -- node[lbl, above, pos=0.4] {$v_{\alpha\beta}^*$} (sab);
+  \node[lbl, above left] at (sab.west) {$+$};
+  \draw[->] (sab) -- (iclarke);
+  \draw[->] (hca) -- node[lbl, right, align=left, pos=0.45] {$u_{\alpha\beta}$\\$\pm 8$ V} (sab);
+  \node[lbl, below left] at (sab.south) {$+$};
+  \draw[->] (en) -- node[lbl, above] {ctl} (hca);
+  \draw[->] (iclarke) -- node[lbl, above] {$v_{abc}^*$} (scale);
+  \draw[->] (scale) -- node[lbl, right, align=left, pos=0.85] {$r_a, r_b, r_c$\\($\pm 1$)} (pwm);
+  \draw[->] (pwm) -- node[lbl, above] {$s_{abc}$} (dt);
+  \draw[->] (dt) -- node[lbl, above] {6 kapı} (inv);
+  \draw[->] (inv) -- node[lbl, above] {$v_{abc}$} (mot);
+  \draw[->] (load) -- node[lbl, right] {$T_{\text{yük}}$ (mil)} (mot);
+
+  % ── Geri beslemeler ───────────────────────────────────────────
+  \draw[->] (mot.west) -- ++(-1.0,0) coordinate (w1)
+      -- (w1 -| sw) node[lbl, pos=0.5, above] {$\omega$ (ideal enkoder)}
+      -- (sw.south);
+  \node[lbl, below left] at (sw.south) {$-$};
+  \draw[->] (mot.north -| sd) -- node[lbl, pos=0.1, left] {$i_d$} (sd.south);
+  \node[lbl, below left] at (sd.south) {$-$};
+  \draw[->] (mot.north -| sq) -- node[lbl, pos=0.1, left] {$i_q$} (sq.south);
+  \node[lbl, below left] at (sq.south) {$-$};
+  \draw[->] ($(mot.north)+(0.3,0)$) |- ($(ipark.south)+(0,-0.65)$)
+      node[lbl, pos=0.75, above] {$\theta_e$} -- (ipark.south);
+  \draw[->] ($(mot.north)+(1.2,0)$) |- ($(hca.south)+(0,-1.15)$)
+      node[lbl, pos=0.75, above] {$-i_\alpha, -i_\beta$ ($i_d, i_q, \theta_e$'den)}
+      -- (hca.south);
+
+  % ── 30 kHz saat bölgesi ───────────────────────────────────────
+  \node[draw, dashed, thick, rounded corners=4pt, inner sep=8pt,
+        fit=(ref) (spi) (mtpa) (pid) (piq) (ipark) (iclarke) (scale) (hca) (en)] (clk) {};
+  \node[anchor=south west, font=\small\bfseries] at (clk.north west)
+      {dijital kontrolcü, 30 kHz (\texttt{.clock(mcu, 33.333333333333333u)}, @mcu)};
+\end{tikzpicture}%
+}
+\caption{FOC + HCA modelinin blok şeması. Kesikli çerçeve: 30~kHz saate bağlı
+kontrolcü. Gri, çift çerçeveli blok C kodudur (yazılımdaki
+\texttt{hca\_lib.c}, \texttt{importc} + \texttt{hca\_wrapper}). HCA girişi
+$-i_{\alpha}\cdot\mathrm{ctl}$, $-i_{\beta}\cdot\mathrm{ctl}$; çıkışı
+$\pm 8$~V'ta sınırlanır, ctl ile çarpılır ve ters Park'tan sonra
+$v_\alpha^*$, $v_\beta^*$'ya eklenir. HCA kapalı koşuda ctl $= 0$ kalır.}
+\label{fig:blok}
+\end{figure}
+\end{landscape}
+
+\section{Yazılım Yapısı}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}L{4.0cm}L{10.6cm}@{}}
+\toprule
+Dosya & İçerik \\
+\midrule
+\texttt{foc\_hca.hvr}       & Deck, HCA açık (\texttt{Drive<1, 50$\pi$, 100>}); \texttt{.tran}, \texttt{.save}, \texttt{.clock} \\
+\texttt{foc\_hca\_off.hvr}  & Deck, HCA kapalı (\texttt{Drive<0, \ldots>}); geri kalanı aynı \\
+\texttt{model/drive.hvr}    & Ortak modüller: hız rampası, yük, hız PI, MTPA, \texttt{HCA\_Controller}, \texttt{CurrentController}, SVPWM, \texttt{DeadTime}, köprü, IPMSM. Hover dizin bazlı içe aktardığı için ayrı klasörde. \\
+\texttt{hca\_wrapper.hpp/.cpp} & \texttt{int}/\texttt{double} imzalı düz C arabirimi; \texttt{HCA\_Handle\_t g\_hca[4]} \\
+\texttt{hca\_lib.c/.h}      & Değiştirilmemiş kopya: \texttt{hca1001-stm32g474re-1faz/}\newline\texttt{Core/Src/hca\_lib.c} ve \texttt{Core/Inc/hca\_lib.h} \\
+\texttt{plot.py}            & \texttt{foc\_hca\_comparison.m} metrikleri ve şekiller \\
+\bottomrule
+\end{tabular}
+\caption{\texttt{hover\_simulations/FOC\_HCA/} dosyaları.}
+\end{table}
+
+\paragraph{\texttt{importc} ve bağlama.} \texttt{model/drive.hvr} içinde
+\texttt{importc "hca\_wrapper.hpp";} ve her sarmalayıcı fonksiyon için
+\texttt{extern func} bildirimi vardır. Hover tırnaklı başlığı giriş deck'inin
+dizinine göre çözer, bu dizini \texttt{-I} ile ekler ve aynı adlı kardeş
+kaynağı (\texttt{hca\_wrapper.cpp}) kendi \texttt{zig c++ -std=c++20 -O3
+-ffp-contract=off} derlemesine katar; Makefile gerekmez. Sarmalayıcı önce C
+başlıklarını, sonra \texttt{extern "C" \{ \#include "hca\_lib.c" \}} satırını
+içerir: kütüphane C bağlantılı C++ olarak tek çeviri biriminde derlenir.
+Kütüphanede STM32/CMSIS bağımlılığı olmadığından ne düzenleme ne de yer tutucu
+başlık gerekmiştir. Çağrı sırası yazılımdaki \texttt{main.c} ile aynıdır:
+\texttt{hca\_init} $\to$ \texttt{HCA\_Init(fe, 15 kHz, 2, 8 V)},
+\texttt{hca\_add\_channel\_polar} $\to$ \texttt{HCA\_Add\_Channel},
+\texttt{hca\_step} $\to$ \texttt{HCA\_Process} (her 30~kHz tikte bir).
+
+\paragraph{Tik koruması.} Hover saatli bir modülü bir tikte birden çok kez
+değerlendirir ve reddedilen adımda modülün \texttt{state} değişkenlerini geri
+alır; C tarafındaki HCA durumu (DDS fazı, gecikme hattı, integratörler) ise
+geri alınmaz. Koruma olmasa HCA yaklaşık 4 kat hızlı ilerlerdi. Bu yüzden
+\texttt{hca\_step(id, tick, e)} modülün tik sayacını (geri alınan bir
+\texttt{state int}) alır: yeni tikte tutamacın kopyasını saklar, tekrar eden
+tikte önce kopyayı geri yükler. Koşularda 84\,695 \texttt{HCA\_Process}
+çağrısının 63\,695'i tekrardır; tekil tik sayısı 21\,000, yani $k/30\,\mathrm{kHz} \le 0{,}7$~s
+koşulunu sağlayan tik sayısının tam kendisidir ($k = 21\,000$ tiki double
+duyarlıkta 0,7~s'yi bir ulp aşar ve çalışmaz). Önceki 40~kHz zamanlamasında
+yapılan 400~ms'lik bir hata ayıklama koşusunda tekrarların hiçbirinde giriş, tikin
+ilk çağrısından farklı değildir (tik başına en çok 4 tekrar).
+
+\section{Parametreler}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lll}
+\toprule
+Parametre & Sembol & Değer \\
+\midrule
+Stator direnci        & $R_s$     & 3,1 $\Omega$ \\
+$d$-ekseni endüktansı & $L_d$     & 15,7 mH \\
+$q$-ekseni endüktansı & $L_q$     & 19,7 mH \\
+Mıknatıs akısı        & $\psi_m$  & 99 mWb \\
+Kutup çifti sayısı    & $p$       & 4 \\
+Eylemsizlik momenti   & $J$       & $1{,}4 \cdot 10^{-3}$ kg\,m$^2$ \\
+Viskoz sürtünme       & $B$       & $5 \cdot 10^{-5}$ N\,m\,s/rad \\
+\bottomrule
+\end{tabular}
+\caption{Motor (IPMSM) parametreleri; MATLAB ``Case 1'' ve
+\texttt{FOC/foc.hvr} ile aynı.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{@{}L{4.6cm}L{10.0cm}@{}}
+\toprule
+Parametre & Değer \\
+\midrule
+DC bara gerilimi $V_{dc}$ & 310 V (ideal kaynak) \\
+Köprü    & \texttt{SwitchedThreePhaseBridge}: $R_{on} = 10$ m$\Omega$, $R_{off} = 1$ M$\Omega$, diyot $V_f = 0{,}8$ V, $R_d = 10$ m$\Omega$, $C_{oss} = 0$ \\
+Ölü zaman & 2 \textmu s, her bacakta \texttt{DeadTime} (saatsiz; 2 \textmu s tik periyodunun tam katı olmadığından saate bağlanmaz) \\
+Modülasyon & Min-max sıfır dizi eklemeli taşıyıcı PWM (SVPWM eşdeğeri), 15 kHz \\
+Doğrusal sınır & $V_{dc}/\sqrt{3} = 179$ V tepe (faz) \\
+Ölü zaman gerilim hatası & $V_{dc}\,t_d\,f_{sw} = 9{,}3$ V (bacak ortalaması, akıma ters) \\
+\bottomrule
+\end{tabular}
+\caption{Evirici ve PWM.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}L{5.0cm}L{5.0cm}L{4.6cm}@{}}
+\toprule
+Büyüklük & MATLAB (10 kHz) & Bu model (30 kHz) \\
+\midrule
+Kontrol / PWM frekansı & 10 kHz / 10 kHz SVM & 30 kHz / 15 kHz min-max SVPWM \\
+Akım bant genişliği $BW = 2\pi f_c/25$ & 400 Hz (2513 rad/s) & 1200 Hz (7540 rad/s) \\
+$K_{p,d} = L_d\,BW$, $K_{p,q} = L_q\,BW$ & 39,46 / 49,51 V/A & 118,38 / 148,53 V/A \\
+$K_i = R_s\,BW$ ($d$ ve $q$) & 7791 V/(A\,s) & 23373 V/(A\,s) \\
+$\sigma = 1/BW + T_c$ & 497,9 \textmu s & 166,0 \textmu s \\
+$K_{p,\omega} = J/(a\sigma)$, $a = 4$ & 0,703 & 2,109 \\
+$K_{i,\omega} = K_{p,\omega}/(a^2\sigma)$ & 88,24 & 794,2 \\
+Hız PI sınırı / anti-windup & $\pm 6{,}5$ A, geri hesaplama $K_b = 12{,}2$ & aynı \\
+Akım PI sınırı / anti-windup & $\pm V_{dc}/\sqrt{3}$, kenetleme & aynı \\
+Dekuplaj & $v_d \mathrel{-}= \omega_e L_q i_{q,\mathrm{ref}}$, $v_q \mathrel{+}= \omega_e(L_d i_{d,\mathrm{ref}} + \psi_m)$ & aynı (bir örnek gecikmeli) \\
+MTPA akım sınırı & 20 A & 20 A \\
+\bottomrule
+\end{tabular}
+\caption{FOC kazançları: MATLAB tasarım kuralları, iki örnekleme süresi için.
+Simetrik optimum formülü $1/K_t$ içermez (MATLAB'daki gibi aynen
+uygulanmıştır); gerçek hız kesim frekansı tasarımın $K_t \approx 0{,}594$
+katıdır.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}L{4.0cm}L{10.6cm}@{}}
+\toprule
+Parametre & Değer \\
+\midrule
+Yapı & İki skaler HCA (\texttt{id} 0: $\alpha$, \texttt{id} 1: $\beta$), giriş $e = -i_{\alpha,\beta}\cdot\mathrm{ctl}$ \\
+Harmonikler & 5.\ ve 7.\ (3.\ harmonik kanalı yok) \\
+Temel frekans, pencere & $f_e = 100$ Hz (1500 rpm), $N = f_s/f_e = 30000/100 = 300$ örnek \\
+Tesis modeli $X_k = i_\alpha/u_\alpha$ & $X_5 = 0{,}00713\angle{-19{,}65^\circ}$ A/V, $X_7 = 0{,}00677\angle{-28{,}91^\circ}$ A/V (1,2 kHz akım döngüsü kapalı, yarım tik gecikme, harmonik denge) \\
+Tasarım & $K_i = 1/(\tau X_k)$, $\tau = 40$ ms; $K_p = 0{,}1/|X_k|$ aynı açıda \\
+$K_{i,5}$, $K_{p,5}$ & $3505\angle 19{,}65^\circ$, $14{,}02\angle 19{,}65^\circ$ \\
+$K_{i,7}$, $K_{p,7}$ & $3692\angle 28{,}91^\circ$, $14{,}77\angle 28{,}91^\circ$ \\
+Doyum & Kütüphane çıkışı ve integratörleri $\pm 8$ V; çıkış ayrıca $\pm 8$ V'ta kırpılır \\
+Devreye alma & $\omega_{\mathrm{ref}}$ son değerinde ve $|\Delta n| \le 100$ rpm, 50 ms boyunca $\to$ ctl $0 \to 1$, 20/s rampa (MATLAB mantığı); ek koşullar $t \ge 0{,}25$ s ve \texttt{hca\_on} $= 1$ \\
+MATLAB kazançları (karşılaştırma) & $K_{i,5} = 5{,}375\angle 100{,}6^\circ$, $K_{i,7} = 5{,}0\angle 100{,}3^\circ$, $K_p = 0{,}1\,K_i$; $f_e = 200$ Hz, $N_s = 50$ \\
+\bottomrule
+\end{tabular}
+\caption{HCA yapılandırması.}
+\end{table}
+
+\begin{table}[H]
+\centering
+\begin{tabular}{ll}
+\toprule
+Olay / ayar & Değer \\
+\midrule
+Hız referansı & 0--100 ms: $0 \to 50\pi$ rad/s (1500 rpm) rampa, sonra sabit \\
+Yük torku & 150--200 ms: $0 \to 3$ N\,m yükseltilmiş kosinüs, sonra 3 N\,m \\
+HCA & 0,25 s'den itibaren izinli; ctl rampası 300--350 ms \\
+Metrik penceresi & 0,6--0,7 s (10 temel periyot) \\
+Simülasyon & 0,7 s, \texttt{ndf2}, en büyük adım 2 \textmu s, \texttt{.zcd} açık \\
+Maliyet & deck başına $\approx 0{,}82$ milyon adım, $\approx 46$ s, 240 MB CSV \\
+\bottomrule
+\end{tabular}
+\caption{Simülasyon senaryosu (iki deck'te aynı).}
+\end{table}
+
+\section{Sonuçlar}
+
+Metrikler MATLAB \texttt{foc\_hca\_comparison.m} ile aynı tanımlıdır: 1~MHz
+düzgün ızgara, harmonik genliği $2|Y|/N$, THD 3.--13.\ harmoniklerden,
+dalgalanma faktörü = (tepe-tepe ya da std) / ortalama. Ham akım ve tork 15~kHz
+PWM dalgalanmasını içerdiğinden akım metrikleri ayrıca MATLAB kaydındaki gibi
+2~kHz birinci derece alçak geçiren süzgeçten geçirilmiş olarak, tork ve dq
+akımları ise 30~kHz kontrol anlarında (PWM tepe/çukur) örneklenmiş olarak da
+verilmiştir. Hız dalgalanması, CSV'nin 7 anlamlı basamağı yetmediği için
+$\omega - \omega_{\mathrm{son}}$ sinyalinden alınmıştır.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}L{5.6cm}L{3.3cm}L{3.3cm}L{2.2cm}@{}}
+\toprule
+Büyüklük & HCA kapalı & HCA açık & Değişim \\
+\midrule
+Faz-A temel bileşen & 4,968 A & 4,968 A & 0 \\
+5.\ harmonik (ham / 2 kHz LPF) & 18,25 / 17,71 mA & 0,093 / 0,090 mA & $-\%99{,}5$ \\
+7.\ harmonik (ham / 2 kHz LPF) & 13,72 / 12,95 mA & 0,139 / 0,131 mA & $-\%99{,}0$ \\
+11.\ / 13.\ harmonik (ham, hedef dışı) & 6,96 / 5,74 mA & 6,99 / 5,75 mA & $\approx 0$ \\
+\textbf{THD (3..13), ham} & \textbf{\%0,494} & \textbf{\%0,182} & $\mathbf{-\%63{,}1}$ \\
+\textbf{THD (3..13), 2 kHz LPF} & \textbf{\%0,469} & \textbf{\%0,157} & $\mathbf{-\%66{,}5}$ \\
+Ortalama tork & 3,0105 N\,m & 3,0105 N\,m & \\
+Tork tepe-tepe / std (30 kHz örnek) & 9,1 / 2,78 mN\,m & 3,3 / 0,78 mN\,m & $-\%63$ / $-\%72$ \\
+Tork dalgalanma faktörü tt / RMS (30 kHz) & \%0,303 / \%0,092 & \%0,111 / \%0,026 & \\
+Tork $6 f_e$ (600 Hz) bileşeni & 3,77 mN\,m & 0,00 mN\,m & $-\%99{,}9$ \\
+Tork tepe-tepe / std (ham, PWM baskın) & 56,7 / 13,9 mN\,m & 53,3 / 13,7 mN\,m & $-\%6$ / $-\%2$ \\
+Ortalama hız & 1500,000 rpm & 1500,000 rpm & \\
+Hız tepe-tepe / std (ham) & 0,0157 / 0,0049 rpm & 0,0041 / 0,00086 rpm & $-\%74$ / $-\%83$ \\
+Hız dalgalanma faktörü tt / RMS & $1{,}05\cdot 10^{-3}$ / $3{,}3\cdot 10^{-4}$ \% & $2{,}7\cdot 10^{-4}$ / $5{,}7\cdot 10^{-5}$ \% & \\
+$i_d$ tepe-tepe / std (30 kHz) & 80,6 / 25,1 mA & 52,2 / 10,9 mA & $-\%35$ / $-\%57$ \\
+$i_q$ tepe-tepe / std (30 kHz) & 12,7 / 3,9 mA & 7,0 / 1,6 mA & $-\%45$ / $-\%59$ \\
+HCA enjeksiyonu $2|U_5|$ / $2|U_7|$ ($\alpha$) & -- & 2,38 / 1,68 V & \\
+\bottomrule
+\end{tabular}
+\caption{HCA kapalı ve açık, 0,6--0,7~s penceresi, 1500~rpm, 3~N\,m
+(\texttt{FOC\_HCA/metrics.txt}).}
+\label{tab:sonuc}
+\end{table}
+
+\paragraph{Ölü zaman sağlaması.} Bacak başına ortalama gerilim hatası
+$V_{dc}\,t_d\,f_{sw} = 310 \cdot 2\,\text{\textmu s} \cdot 15\,\text{kHz} = 9{,}3$~V,
+akımın işaretine bağlı kare dalgadır; faz geriliminde $k$.\ harmoniğin genliği
+$\frac{4}{\pi}\cdot 9{,}3/k$ olur: 5.\ için 2,37~V, 7.\ için 1,69~V. HCA'nın
+kararlı halde enjekte ettiği genlikler $2|U_5| = 2{,}38$~V ve
+$2|U_7| = 1{,}68$~V'tur; yani köprü modeli ölü zamanı beklenen büyüklükte
+üretmekte, HCA da onu karşılamaktadır. $|U|$'nun yakınsama zaman sabiti
+log-doğrusal uydurmayla 35~ms (5.) ve 34~ms'dir (7.); tasarım 40~ms.
+
+\paragraph{Değerlendirme.} 1,2~kHz bant genişlikli akım döngüsü $dq$'daki
+600~Hz bozulmanın çoğunu zaten bastırdığından mutlak harmonik akımları
+küçüktür (5~A temel bileşene karşı $\approx 18$~mA). HCA hedeflediği 5.\ ve
+7.\ harmonikleri neredeyse tamamen giderir (\%99--99,5); kalan THD'yi hedef dışı 11.\ ve 13.\
+harmonikler belirler. Ham torktaki dalgalanma 15~kHz PWM akım
+dalgalanmasından gelir ve düşük dereceli bir kompanzatörün erişimi dışındadır.
+MATLAB kazançlarıyla aynı deck yalnızca karşılaştırma için koşturulmuştur:
+0,6~s'de $2|U_5| = 0{,}031$~V'ta kalır (gereken 2,4~V), 5.\ harmonik
+18,25~mA'den 18,22~mA'e, THD \%0,494'ten \%0,493'e iner. Modelden öngörülen
+zaman sabitleri $\approx 170$~s ve $90$~s'dir.
+
+\begin{figure}[p]
+\centering
+\includegraphics[width=\linewidth]{figures/foc_hca/foc_hca_genel.png}
+\caption{Genel görünüm, HCA kapalı ve açık üst üste: hız, $dq$ akımları,
+tork ve HCA $u_\alpha$ çıkışı (sağ eksen: ctl). Gri bant: metrik penceresi.}
+\label{fig:genel}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/foc_hca/foc_hca_fft.png}
+\caption{Faz-A akımı FFT'si (0,6--0,7~s), solda ham, sağda 2~kHz LPF.
+5.\ (500~Hz) ve 7.\ (700~Hz) harmonikler HCA ile 0,09 ve 0,14~mA'e iner;
+11.\ ve 13.\ değişmez.}
+\label{fig:fft}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/foc_hca/foc_hca_faz_akimi.png}
+\caption{Faz-A akımı, son iki temel periyot (ham ve 2~kHz LPF) ve iki koşu
+arasındaki fark: farkta 5.\ ve 7.\ harmoniklerin toplamı görünür
+($\approx \pm 30$~mA).}
+\label{fig:faz}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/foc_hca/foc_hca_dq.png}
+\caption{$i_d$ ve $i_q$, 30~kHz kontrol anlarında örneklenmiş. HCA kapalıyken
+600~Hz ($6 f_e$) dalgalanma baskındır; HCA ile kalan bileşen 1200~Hz
+($12 f_e$, 11.\ ve 13.\ harmonikler).}
+\label{fig:dq}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/foc_hca/foc_hca_tork_hiz.png}
+\caption{Tork (soluk: ham, koyu: 30~kHz örnek) ve hız sapması
+$n - 1500$~rpm. Torkun 600~Hz bileşeni 3,77~mN\,m'den sıfıra iner; ham tork
+bandını PWM dalgalanması belirler.}
+\label{fig:tork}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{figures/foc_hca/foc_hca_cikis.png}
+\caption{HCA çıkışları: $u_\alpha$, $u_\beta$; 5.\ ve 7.\ harmonik
+enjeksiyon genlikleri $2|U_5|$, $2|U_7|$ ve ctl rampası; $i_\alpha$'daki
+harmonik hataları $2|E_5|$, $2|E_7|$. Rampa sırasında $E$'deki tepeler temel
+bileşenin genlik modülasyonundan gelir.}
+\label{fig:cikis}
+\end{figure}
+
+\section{MATLAB Modelinden Farklar}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{@{}L{3.0cm}L{5.8cm}L{5.8cm}@{}}
+\toprule
+Konu & MATLAB & Bu model \\
+\midrule
+Ölü zaman & Fiziksel model yok; Vabc'ye 15 V 5.\ (negatif dizi) + 10 V 7.\ (pozitif dizi) harmonik eklenir, $t = 1$ s'de (Step varsayılanı) & 2 \textmu s \texttt{DeadTime} + diyotlu anahtarlamalı köprü; 5./7.\ hata $\approx 2{,}4$ / 1,7 V, ayrıca 11./13. \\
+Kontrol zamanlaması & 10 kHz kontrol, 10 kHz SVM & 30 kHz kontrol, 15 kHz SVPWM \\
+FOC kazançları & $T_c = 100$ \textmu s ile & aynı kurallar, $T_c = 33{,}33$ \textmu s ile \\
+HCA kazançları & Optimizasyonla bulunmuş, $|K_i| \approx 5$, açı $\approx 100^\circ$ & Bu tesis için tasarlanmış, $|K_i| \approx 3600$, $\tau = 40$ ms \\
+Çalışma noktası & 3000 rpm, 3 N\,m, pencere 1,05--1,15 s & 1500 rpm, 3 N\,m, pencere 0,6--0,7 s \\
+Akım geri beslemesi & Iabc 2 kHz LPF'den geçer (FOC ve HCA) & $i_d$, $i_q$ PWM ile eşzamanlı örnek, süzgeç yok \\
+Harmonik kanalları & 3., 5., 7. & 5., 7.\ (3.\ harmonik akımı $\approx 0{,}1$ mA, yalıtılmış nötr) \\
+Devreye alma & Hız koşulu + 50 ms + 20/s rampa & aynı, ek olarak $t \ge 0{,}25$ s \\
+\bottomrule
+\end{tabular}
+\caption{MATLAB modeli ile farklar.}
+\end{table}
+
+\section{Açık Noktalar}
+
+\begin{itemize}
+\item \textbf{3000 rpm gerilim sınırı.} 3000~rpm ve 3~N\,m'de motorun
+gerektirdiği $dq$ gerilimi elle hesapla $\approx 177$~V'tur (MTPA
+$i_d = -0{,}97$~A); doğrusal sınır 179~V'tur ve ölü zaman temel bileşenden
+yaklaşık 12~V daha götürür. Bu noktada modülatör doyar; karşılaştırma ölü
+zaman yerine aşırı modülasyonu ölçerdi. Bu yüzden 1500~rpm seçilmiştir
+($\approx 95$~V).
+\item \textbf{11.\ ve 13.\ harmonikler.} Kalan THD'nin kaynağıdır
+(7,0 ve 5,8~mA). Kütüphane bu dereceler için kanal eklemeye izin verir;
+30~kHz kesme bütçesindeki maliyeti ayrıca değerlendirilmelidir.
+\item \textbf{MATLAB HCA kazançları.} Aynı analiz MATLAB döngüsünde
+$X_5 \approx 0{,}012\angle{-125^\circ}$ verir (2~kHz LPF gecikmesi hariç);
+$|K_i| = 5{,}4$ ile zaman sabiti onlarca saniyedir. HCA $\approx 0{,}6$~s'de
+devreye girer, bozucu 1,0~s'de başlar, metrik penceresi 1,05~s'de açılır. HCA'nın
+MATLAB'daki 50~ms içinde ne yaptığı, HCA\_PI integratörlerinin $|U|$ değeri
+kaydedilerek doğrulanmalıdır.
+\item \textbf{HCA rampa geçişi.} Girişin $0 \to 1$ rampasıyla çarpılması
+(MATLAB'daki gibi) 5~A'lik temel bileşeni genlik modüle eder: rampa süresince
+$2|E_5|$ 75,4~mA'e çıkar, $|K_i E| \approx 132$ kütüphanenin örnek başı artış
+sınırını (33,3~\textmu s'de 58,6) aşar; artışların bu sürede kırpıldığı
+kaydedilen $E$'den çıkarılmıştır. Kontrolcü yine de yakınsar. Donanımda
+girişi basamakla açıp yalnızca çıkışı rampalamak daha temizdir.
+\end{itemize}
+
+\end{document}

@@ -7,7 +7,9 @@
  * This library implements the Harmonic Control Arrays (HCA) controller using
  * parallel complex PI controllers operating in rotating reference frames.
  * The implementation is optimized for real-time embedded systems using
- * Direct Digital Synthesis (DDS) and lookup-table-based phasor generation.
+ * lookup-table-based phasor generation: an exact per-handle table on the
+ * sample grid when fs/fe is an integer (v2), and a DDS + sine LUT fallback
+ * otherwise. See hca_lib.c for the version history.
  *
  * ---
  * Algorithm attribution:
@@ -42,7 +44,7 @@
  * @brief Maximum number of harmonic channels processed in parallel.
  *
  * Raised so orders up to the 50th can be given their own channel. Slots are
- * statically reserved (~40 bytes each) but only become active when main()
+ * statically reserved (80 bytes each) but only become active when main()
  * registers them with HCA_Add_Channel, so this is purely a ceiling: the
  * per-sample cost tracks active_channel_count, not this number.
  *
@@ -54,7 +56,14 @@
  */
 #define MAX_HARMONICS 50
 
-/** @brief Lookup table resolution in bits */
+/**
+ * @brief DDS sine lookup table resolution in bits.
+ *
+ * The table (HCA_sin_table, 2^LUT_BITS floats) is generated at build time in
+ * hca_sin_table.h and is const, i.e. it lives in flash. It is used by the DDS
+ * fallback path and by HCA_getPhasor / HCA_fastSin / HCA_fastCos. Changing
+ * LUT_BITS requires regenerating hca_sin_table.h (a _Static_assert checks it).
+ */
 #define LUT_BITS 12
 
 /** @brief Lookup table size (2^LUT_BITS) */
@@ -75,12 +84,67 @@
 #define WINDOW_MASK     (MAX_WINDOW_SIZE - 1)
 
 /**
- * @brief Phase lead compensation multiplier.
+ * @brief Phase lead compensation multiplier, in samples.
  *
- * Used to compensate computational delay by advancing the phasor angle
- * during reconstruction (assembler stage).
+ * Advances every channel's reference phasor by this many samples
+ * (k * multiplier * 2*pi/N for harmonic k). It applies to the disperser and
+ * the assembler alike, since both use the same phasor.
+ * On the Ns-grid path (HCA_REF_MODE_NS_GRID) it is rounded to a whole number
+ * of samples, because only grid phases are exact there.
  */
 #define HCA_DELAY_COMPENSATION_MULTIPLIER 0.0f
+
+/* ----------------------------------------------------------------------------
+ * Reference phasor generation (v2)
+ * ----------------------------------------------------------------------------
+ *
+ * With N = fs/fe an integer Ns, harmonic k is only ever needed at the phases
+ * 2*pi*k*n/Ns. HCA_Init then builds one table of e^{j*2*pi*m/Ns}, shared by all
+ * channels of the handle, and each channel keeps an integer index
+ * (k*n) mod Ns into it. The reference angle is exact; only the float32
+ * rounding of the table values remains (|error| ~1e-7). This is
+ * HCA_REF_MODE_NS_GRID.
+ *
+ * Storage covers half a period, m = 0..Ns/2 (cos in .real, sin in .imag).
+ * The other half is the complex conjugate, e^{-j*theta} = conj(e^{j*theta}),
+ * so the table is exact for EVERY Ns, including Ns that are not a
+ * multiple of 4 (where cos cannot be read from the sine table at +Ns/4).
+ * That costs HCA_REF_TABLE_LEN * 8 bytes = ~16 KB per handle, the same as a
+ * single full-period sine table.
+ *
+ * If N is not an integer (see HCA_NS_INT_TOL), or HCA_ENABLE_NS_GRID is 0,
+ * the handle falls back to the v1 DDS path (32-bit phase accumulator into
+ * HCA_sin_table), with the LUT index now ROUNDED instead of truncated. This is
+ * HCA_REF_MODE_DDS. HCA_GetRefMode() / HCA_GetRefNs() tell which is active.
+ */
+
+/** @brief Reference mode: DDS phase accumulator + rounded 4096-entry LUT (fallback) */
+#define HCA_REF_MODE_DDS      0U
+/** @brief Reference mode: exact table on the sample grid, Ns = fs/fe integer */
+#define HCA_REF_MODE_NS_GRID  1U
+
+/**
+ * @brief Set to 0 to force the DDS fallback path for every handle.
+ */
+#ifndef HCA_ENABLE_NS_GRID
+#define HCA_ENABLE_NS_GRID 1
+#endif
+
+/**
+ * @brief Relative tolerance for treating N = fs/fe as the integer Ns.
+ *
+ * The grid path is used when |N - Ns| <= HCA_NS_INT_TOL * Ns, Ns = round(N),
+ * 2 <= Ns <= MAX_WINDOW_SIZE. N is computed in float32 (loop_freq / fund_freq),
+ * so even an fe chosen as fs/Ns lands a few ulp (~1e-7 relative) away from Ns;
+ * 1e-5 accepts that with a wide margin. The reference then runs at exactly
+ * fs/Ns, which differs from the requested fe by at most 10 ppm.
+ */
+#ifndef HCA_NS_INT_TOL
+#define HCA_NS_INT_TOL 1.0e-5f
+#endif
+
+/** @brief Entries of the per-handle half-period phasor table (m = 0..MAX_WINDOW_SIZE/2) */
+#define HCA_REF_TABLE_LEN ((MAX_WINDOW_SIZE / 2) + 1)
 
 /**
  * @brief Fixed-point PI integrator format.
@@ -189,7 +253,7 @@ typedef struct {
  * @brief Per-harmonic HCA channel structure.
  *
  * Each channel corresponds to one harmonic order (k·ω₀) and implements:
- * - DDS-based phase tracking
+ * - Reference phase tracking (Ns-grid index, or DDS fallback)
  * - Disperser (modulation + sliding window integration)
  * - Complex PI controller
  * * @note For 0th harmonic (DC):
@@ -201,6 +265,13 @@ typedef struct {
 
     /** Harmonic order (0 = DC, 1 = fundamental, 3 = 3rd harmonic, etc.) */
     uint8_t harmonic_order;
+
+    /**
+     * Ns-grid path: current table index, (k*n + delay offset) mod Ns, in
+     * [0, Ns). Advanced by ref_step before use, every sample. Part of the
+     * handle, so a memcpy snapshot of the handle captures it.
+     */
+    uint16_t ref_idx;
 
     /** Current Value */
     Complex_t current_val;
@@ -231,13 +302,22 @@ typedef struct {
     int64_t integ_fx_real;
     int64_t integ_fx_imag;
 
-    /* ---------------- DDS PHASE TRACKING ---------------- */
+    /* ---------------- DDS PHASE TRACKING (fallback path) ----------------
+     * Computed in both modes, but only advanced/used in HCA_REF_MODE_DDS. */
 
     /** Current DDS phase accumulator (32-bit) */
     uint32_t current_angle;
 
     /** Phase increment per sample (Δθ = ω·Ts·2^32) */
     uint32_t angle_step;
+
+    /* ---------------- Ns-GRID PHASE TRACKING ---------------- */
+
+    /** Ns-grid path: per-sample index increment, k mod Ns */
+    uint16_t ref_step;
+
+    /** DDS path: delay-compensation phase offset, angle_step * multiplier */
+    uint32_t dds_comp;
 
 } HCA_Channel_t;
 
@@ -295,6 +375,24 @@ typedef struct {
      */
     float inv_window_len;
 
+    /* ---------------- REFERENCE PHASORS (v2) ---------------- */
+
+    /** HCA_REF_MODE_NS_GRID or HCA_REF_MODE_DDS, set by HCA_Init */
+    uint8_t ref_mode;
+
+    /** Ns-grid path: Ns = fs/fe (0 in DDS mode) */
+    uint16_t ref_ns;
+
+    /** Ns-grid path: Ns/2 (floor), the last stored table entry */
+    uint16_t ref_half;
+
+    /**
+     * Ns-grid path: ref_table[m] = cos(2*pi*m/Ns) + j*sin(2*pi*m/Ns),
+     * m = 0..Ns/2, filled by HCA_Init (sinf/cosf, argument reduced to <= pi/4).
+     * Index i > Ns/2 reads conj(ref_table[Ns - i]).
+     */
+    Complex_t ref_table[HCA_REF_TABLE_LEN];
+
 } HCA_Handle_t;
 
 
@@ -305,6 +403,14 @@ typedef struct {
 
 /**
  * @brief Initialize the HCA controller.
+ *
+ * Selects the reference path from N = (switch_freq * oversample_ratio) / fund_freq:
+ * - N within HCA_NS_INT_TOL of an integer Ns in [2, MAX_WINDOW_SIZE]
+ *   (and HCA_ENABLE_NS_GRID): HCA_REF_MODE_NS_GRID, window_len = Ns, and the
+ *   half-period phasor table is built here (Ns/2+1 sinf/cosf pairs; keep
+ *   this call out of the ISR).
+ * - otherwise: HCA_REF_MODE_DDS, window_len = (uint16_t)N, as in v1.
+ * Query the result with HCA_GetRefMode() / HCA_GetRefNs().
  *
  * @param hca Pointer to HCA handle
  * @param fund_freq Fundamental frequency (Hz)
@@ -319,15 +425,20 @@ void HCA_Init(HCA_Handle_t *hca,
               float out_limit);
 
 /**
- * @brief Create sine lookup tables for DDS-based phasor generation.
+ * @brief Kept for source compatibility; does nothing since v2.
  *
- * This function must be called once before using the controller.
- * It is automatically invoked inside HCA_Init().
+ * The DDS sine table is now a compile-time const table in flash
+ * (hca_sin_table.h), so there is nothing to build at run time. Calling it is
+ * harmless, and HCA_fastSin/HCA_fastCos/HCA_getPhasor work without it.
  */
 void HCA_CreateLUTs(void);
 
 /**
  * @brief Generate a complex phasor from a DDS phase accumulator.
+ *
+ * Since v2 the LUT index is ROUNDED to the nearest of the 2^LUT_BITS entries
+ * ((phase + 2^19) >> 20 for 12 bits), so the angle error is within
+ * +-pi/4096 (+-0.77 mrad) and has zero mean; v1 truncated (0 .. -1.53 mrad).
  *
  * @param phase 32-bit phase accumulator value
  * @param complex Pointer to output complex phasor (cos + j·sin)
@@ -335,7 +446,7 @@ void HCA_CreateLUTs(void);
 void HCA_getPhasor(uint32_t phase, Complex_t* complex);
 
 /**
- * @brief Fast sine evaluation using DDS LUT.
+ * @brief Fast sine evaluation using DDS LUT (rounded index, see HCA_getPhasor).
  *
  * @param phase 32-bit DDS phase
  * @return Sine of phase angle
@@ -343,7 +454,7 @@ void HCA_getPhasor(uint32_t phase, Complex_t* complex);
 float HCA_fastSin(uint32_t phase);
 
 /**
- * @brief Fast cosine evaluation using DDS LUT.
+ * @brief Fast cosine evaluation using DDS LUT (rounded index, see HCA_getPhasor).
  *
  * @param phase 32-bit DDS phase
  * @return Cosine of phase angle
@@ -402,5 +513,18 @@ void HCA_reset_accumulators(HCA_Handle_t* hca);
 
 
 void HCA_reset_accumulators_fast(HCA_Handle_t* hca);
+
+/**
+ * @brief Which reference path HCA_Init selected for this handle.
+ *
+ * @return HCA_REF_MODE_NS_GRID (exact table, fs/fe integer) or
+ *         HCA_REF_MODE_DDS (rounded-LUT fallback). HCA_REF_MODE_DDS for NULL.
+ */
+uint8_t HCA_GetRefMode(const HCA_Handle_t *hca);
+
+/**
+ * @brief Ns = fs/fe of the Ns-grid path, or 0 if the handle uses the DDS path.
+ */
+uint16_t HCA_GetRefNs(const HCA_Handle_t *hca);
 
 #endif /* INC_HCA_LIB_H_ */

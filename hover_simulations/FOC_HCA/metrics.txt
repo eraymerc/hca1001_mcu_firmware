@@ -1,29 +1,29 @@
 pencere 0.60–0.70 s, fe = 100 Hz, Fs = 1 MHz
-[off] 1142275 satır, t_son = 0.7000 s, HCA_Process çağrısı 113022 (tekrar 85021, tekil 28001, beklenen 28001)
-[on] 1142250 satır, t_son = 0.7000 s, HCA_Process çağrısı 113022 (tekrar 85021, tekil 28001, beklenen 28001)
+[off] 823076 satır, t_son = 0.7000 s, HCA_Process çağrısı 84695 (tekrar 63695, tekil 21000, beklenen 21000)
+[on] 824265 satır, t_son = 0.7000 s, HCA_Process çağrısı 84695 (tekrar 63695, tekil 21000, beklenen 21000)
 Faz-A akımı, ham:
-  temel        kapalı 4.9683 A   açık 4.9683 A
-   3. harmonik kapalı    0.105 mA  açık    0.189 mA  azalma  -80.5 %
-   5. harmonik kapalı   14.118 mA  açık    0.059 mA  azalma   99.6 %
-   7. harmonik kapalı   10.809 mA  açık    0.039 mA  azalma   99.6 %
-   9. harmonik kapalı    0.108 mA  açık    0.144 mA  azalma  -32.6 %
-  11. harmonik kapalı    5.886 mA  açık    5.857 mA  azalma    0.5 %
-  13. harmonik kapalı    4.757 mA  açık    4.799 mA  azalma   -0.9 %
-  THD(3..13)   kapalı 0.389 %   açık 0.152 %   azalma 60.8 %
+  temel        kapalı 4.9682 A   açık 4.9682 A
+   3. harmonik kapalı    0.003 mA  açık    0.013 mA  azalma -392.7 %
+   5. harmonik kapalı   18.252 mA  açık    0.093 mA  azalma   99.5 %
+   7. harmonik kapalı   13.718 mA  açık    0.139 mA  azalma   99.0 %
+   9. harmonik kapalı    0.007 mA  açık    0.007 mA  azalma   -4.8 %
+  11. harmonik kapalı    6.963 mA  açık    6.992 mA  azalma   -0.4 %
+  13. harmonik kapalı    5.740 mA  açık    5.752 mA  azalma   -0.2 %
+  THD(3..13)   kapalı 0.494 %   açık 0.182 %   azalma 63.1 %
 Faz-A akımı, 2 kHz LPF (MATLAB kaydı gibi):
-  temel        kapalı 4.9621 A   açık 4.9621 A
-   3. harmonik kapalı    0.103 mA  açık    0.187 mA  azalma  -80.6 %
-   5. harmonik kapalı   13.696 mA  açık    0.057 mA  azalma   99.6 %
-   7. harmonik kapalı   10.202 mA  açık    0.036 mA  azalma   99.6 %
-   9. harmonik kapalı    0.099 mA  açık    0.131 mA  azalma  -32.7 %
-  11. harmonik kapalı    5.157 mA  açık    5.132 mA  azalma    0.5 %
-  13. harmonik kapalı    3.988 mA  açık    4.023 mA  azalma   -0.9 %
-  THD(3..13)   kapalı 0.368 %   açık 0.132 %   azalma 64.3 %
-Tork, ham: ort 3.0079 / 3.0079 N·m; tepe-tepe 0.0427 / 0.0402 (azalma 5.9 %); std 0.01040 / 0.01024 (azalma 1.6 %); RF_tt 1.42 / 1.34 %; RF_std 0.346 / 0.34 %
-Tork, 40 kHz örnek: ort 3.0098 / 3.0098 N·m; tepe-tepe 0.0068 / 0.0030 (azalma 55.4 %); std 0.00206 / 0.00064 (azalma 69.0 %); RF_tt 0.225 / 0.101 %; RF_std 0.0685 / 0.0212 %
-Hız, ham: ort 1499.9997 / 1499.9996 rpm; tepe-tepe 0.0115 / 0.0034 (azalma 70.8 %); std 0.00361 / 0.00065 (azalma 82.1 %); RF_tt 0.000767 / 0.000224 %; RF_std 0.000241 / 4.32e-05 %
-Hız, 40 kHz örnek: ort 1500.0000 / 1500.0000 rpm; tepe-tepe 0.0110 / 0.0028 (azalma 74.1 %); std 0.00362 / 0.00060 (azalma 83.3 %); RF_tt 0.00073 / 0.000189 %; RF_std 0.000241 / 4.02e-05 %
-i_d, 40 kHz örnek: ort -0.9288 / -0.9288 A; tepe-tepe 0.0642 / 0.0483 (azalma 24.7 %); std 0.01998 / 0.00951 (azalma 52.4 %); RF_tt -6.91 / -5.2 %; RF_std -2.15 / -1.02 %
-i_q, 40 kHz örnek: ort 4.8838 / 4.8838 A; tepe-tepe 0.0093 / 0.0064 (azalma 31.9 %); std 0.00273 / 0.00132 (azalma 51.5 %); RF_tt 0.191 / 0.13 %; RF_std 0.0558 / 0.0271 %
-Tork 6·fe (600 Hz) bileşeni: kapalı 2.77 mN·m  açık 0.00 mN·m  azalma 99.9 %
-HCA (açık, pencere ort.): 2|U5| = 2.397 V, 2|U7| = 1.686 V, |u_α| tepe 3.943 V
+  temel        kapalı 4.9620 A   açık 4.9620 A
+   3. harmonik kapalı    0.003 mA  açık    0.012 mA  azalma -368.5 %
+   5. harmonik kapalı   17.707 mA  açık    0.090 mA  azalma   99.5 %
+   7. harmonik kapalı   12.947 mA  açık    0.131 mA  azalma   99.0 %
+   9. harmonik kapalı    0.006 mA  açık    0.007 mA  azalma   -3.1 %
+  11. harmonik kapalı    6.101 mA  açık    6.127 mA  azalma   -0.4 %
+  13. harmonik kapalı    4.812 mA  açık    4.823 mA  azalma   -0.2 %
+  THD(3..13)   kapalı 0.469 %   açık 0.157 %   azalma 66.5 %
+Tork, ham: ort 3.0079 / 3.0079 N·m; tepe-tepe 0.0567 / 0.0533 (azalma 6.1 %); std 0.01387 / 0.01365 (azalma 1.6 %); RF_tt 1.89 / 1.77 %; RF_std 0.461 / 0.454 %
+Tork, 30 kHz örnek: ort 3.0105 / 3.0105 N·m; tepe-tepe 0.0091 / 0.0033 (azalma 63.4 %); std 0.00278 / 0.00078 (azalma 71.8 %); RF_tt 0.303 / 0.111 %; RF_std 0.0923 / 0.0261 %
+Hız, ham: ort 1499.9994 / 1499.9994 rpm; tepe-tepe 0.0157 / 0.0041 (azalma 74.1 %); std 0.00490 / 0.00086 (azalma 82.5 %); RF_tt 0.00105 / 0.000272 %; RF_std 0.000327 / 5.73e-05 %
+Hız, 30 kHz örnek: ort 1500.0000 / 1500.0000 rpm; tepe-tepe 0.0147 / 0.0031 (azalma 79.1 %); std 0.00491 / 0.00074 (azalma 84.9 %); RF_tt 0.000982 / 0.000205 %; RF_std 0.000327 / 4.95e-05 %
+i_d, 30 kHz örnek: ort -0.9292 / -0.9292 A; tepe-tepe 0.0806 / 0.0522 (azalma 35.2 %); std 0.02507 / 0.01090 (azalma 56.5 %); RF_tt -8.67 / -5.62 %; RF_std -2.7 / -1.17 %
+i_q, 30 kHz örnek: ort 4.8848 / 4.8848 A; tepe-tepe 0.0127 / 0.0070 (azalma 45.2 %); std 0.00390 / 0.00162 (azalma 58.5 %); RF_tt 0.26 / 0.142 %; RF_std 0.0798 / 0.0331 %
+Tork 6·fe (600 Hz) bileşeni: kapalı 3.77 mN·m  açık 0.00 mN·m  azalma 99.9 %
+HCA (açık, pencere ort.): 2|U5| = 2.376 V, 2|U7| = 1.682 V, |u_α| tepe 3.921 V

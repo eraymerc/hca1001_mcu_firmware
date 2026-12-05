@@ -1,0 +1,46 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  monitor.hvr — "observer lost" check for ActiveFluxObserverPLL.
+//  Not a deck. Shares the observer/ directory (Hover imports whole
+//  directories); uses only its ports and template parameters.
+// ─────────────────────────────────────────────────────────────────────────────
+//
+//  While `enable` > 0.5 (closed loop on θ̂), the estimate is declared lost if
+//    (a) the active-flux length leaves its band:
+//          |η̂| < k_lo·ψa_ref   or   |η̂| > k_hi·ψa_ref
+//        (the observer's radial correction holds |η̂| = ψa_ref when the model
+//        and the inputs are consistent; a large departure means the flux
+//        integration has run away), or
+//    (b) the PLL error |ε| = |sin(θ_obs − θ̂)| stays above eps_lim for
+//        longer than t_persist (the PLL has lost the observer angle).
+//  obs_fault latches at the first detection (a firmware would stop the
+//  bridge there; the simulation only logs it). lost_now is the unlatched
+//  condition, flux_ratio = |η̂|/ψa_ref for logging.
+// ─────────────────────────────────────────────────────────────────────────────
+
+digital module ObserverMonitor<double k_lo, double k_hi, double eps_lim, double t_persist>
+    (input double enable, input double psi_a_hat, input double psi_a_ref,
+     input double pll_err,
+     output double flux_ratio, output double lost_now, output double obs_fault)[]
+{
+    state double t_bad = 0;
+    state double fault = 0;
+
+    double r = 0.0;
+    if (psi_a_ref > 1e-9) { r = psi_a_hat / psi_a_ref; }
+
+    double lost = 0.0;
+    if (enable > 0.5) {
+        if (r < k_lo || r > k_hi) { lost = 1.0; }
+        double ae = pll_err;
+        if (ae < 0.0) { ae = 0.0 - ae; }
+        if (ae > eps_lim) { t_bad = t_bad + dt; } else { t_bad = 0.0; }
+        if (t_bad > t_persist) { lost = 1.0; }
+    } else {
+        t_bad = 0.0;
+    }
+    if (lost > 0.5) { fault = 1.0; }
+
+    flux_ratio = r;
+    lost_now = lost;
+    obs_fault = fault;
+}

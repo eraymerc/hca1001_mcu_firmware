@@ -1,0 +1,77 @@
+pencere 0.60–0.70 s, fe = 100 Hz, Fs = 1 MHz
+sütunlar: HCA kapalı | yalnız 5./7. HCA (FOC_HCA) | 6 harmonik HCA (5,7,11,13,17,19; bu varyant) — azalma: kapalıya göre
+[off] 823076 satır, t_son = 0.7000 s, HCA_Process çağrısı 84695 (tekrar 63695, tekil 21000, beklenen 21000)
+[o57] 824265 satır, t_son = 0.7000 s, HCA_Process çağrısı 84695 (tekrar 63695, tekil 21000, beklenen 21000)
+[on] 820402 satır, t_son = 0.7000 s, HCA_Process çağrısı 84695 (tekrar 63695, tekil 21000, beklenen 21000)
+Faz-A akımı, ham:            kapalı      5/7 (FOC_HCA)   6 harmonik   azalma 5/7  azalma 6h
+  temel                        4.9682 A    4.9682 A      4.9682 A
+   3. harmonik                 0.003 mA    0.013 mA      0.010 mA   -392.7 %    -279.3 %
+   5. harmonik                18.252 mA    0.093 mA      0.061 mA     99.5 %      99.7 %
+   7. harmonik                13.718 mA    0.139 mA      0.031 mA     99.0 %      99.8 %
+   9. harmonik                 0.007 mA    0.007 mA      0.006 mA     -4.8 %       9.8 %
+  11. harmonik                 6.963 mA    6.992 mA      0.022 mA     -0.4 %      99.7 %
+  13. harmonik                 5.740 mA    5.752 mA      0.021 mA     -0.2 %      99.6 %
+  17. harmonik                 3.606 mA    3.627 mA      0.024 mA     -0.6 %      99.3 %
+  19. harmonik                 3.109 mA    3.118 mA      0.026 mA     -0.3 %      99.2 %
+  23. harmonik                 2.150 mA    2.170 mA      2.207 mA     -0.9 %      -2.6 %
+  25. harmonik                 1.909 mA    1.917 mA      1.957 mA     -0.4 %      -2.5 %
+  THD(3..13)                    0.494 %     0.182 %        0.002 %      63.1 %      99.7 %
+  THD(2..40)                    0.510 %     0.220 %        0.078 %      56.9 %      84.6 %
+  THD(≤2 kHz)                   0.504 %     0.206 %        0.014 %      59.0 %      97.2 %
+Faz-A akımı, 2 kHz LPF (MATLAB kaydı gibi):            kapalı      5/7 (FOC_HCA)   6 harmonik   azalma 5/7  azalma 6h
+  temel                        4.9620 A    4.9620 A      4.9620 A
+   3. harmonik                 0.003 mA    0.012 mA      0.009 mA   -368.5 %    -259.5 %
+   5. harmonik                17.707 mA    0.090 mA      0.059 mA     99.5 %      99.7 %
+   7. harmonik                12.947 mA    0.131 mA      0.029 mA     99.0 %      99.8 %
+   9. harmonik                 0.006 mA    0.007 mA      0.006 mA     -3.1 %      12.3 %
+  11. harmonik                 6.101 mA    6.127 mA      0.019 mA     -0.4 %      99.7 %
+  13. harmonik                 4.812 mA    4.823 mA      0.017 mA     -0.2 %      99.6 %
+  17. harmonik                 2.748 mA    2.763 mA      0.018 mA     -0.6 %      99.3 %
+  19. harmonik                 2.254 mA    2.260 mA      0.019 mA     -0.3 %      99.2 %
+  23. harmonik                 1.411 mA    1.424 mA      1.448 mA     -0.9 %      -2.6 %
+  25. harmonik                 1.192 mA    1.198 mA      1.223 mA     -0.4 %      -2.5 %
+  THD(3..13)                    0.469 %     0.157 %        0.001 %      66.5 %      99.7 %
+  THD(2..40)                    0.477 %     0.179 %        0.048 %      62.5 %      89.9 %
+  THD(≤2 kHz)                   0.475 %     0.173 %        0.013 %      63.5 %      97.3 %
+Faz-A akımı, 30 kHz kontrol anlarında örnek (HCA'nın gördüğü), 3000 örnek:
+   5. harmonik                18.259 mA    0.006 mA      0.004 mA    100.0 %     100.0 %
+   7. harmonik                13.696 mA    0.094 mA      0.003 mA     99.3 %     100.0 %
+  11. harmonik                 6.948 mA    6.974 mA      0.001 mA     -0.4 %     100.0 %
+  13. harmonik                 5.710 mA    5.739 mA      0.005 mA     -0.5 %      99.9 %
+  17. harmonik                 3.589 mA    3.621 mA      0.001 mA     -0.9 %     100.0 %
+  19. harmonik                 3.079 mA    3.111 mA      0.006 mA     -1.1 %      99.8 %
+Tork, ham (kapalı / 5/7 / 6h): ort 3.0079 / 3.0079 / 3.0079 N·m; tepe-tepe 0.0567 / 0.0533 / 0.0531 (azalma 6.1 / 6.4 %); std 0.01387 / 0.01365 / 0.01363 (azalma 1.6 / 1.7 %); RF_tt 1.89 / 1.77 / 1.76 %; RF_std 0.461 / 0.454 / 0.453 %
+Tork, 30 kHz örnek (kapalı / 5/7 / 6h): ort 3.0105 / 3.0105 / 3.0105 N·m; tepe-tepe 0.0091 / 0.0033 / 0.0013 (azalma 63.4 / 85.8 %); std 0.00278 / 0.00078 / 0.00021 (azalma 71.8 / 92.5 %); RF_tt 0.303 / 0.111 / 0.0431 %; RF_std 0.0923 / 0.0261 / 0.00696 %
+Hız, ham (kapalı / 5/7 / 6h): ort 1499.9994 / 1499.9994 / 1499.9994 rpm; tepe-tepe 0.0157 / 0.0041 / 0.0025 (azalma 74.1 / 84.4 %); std 0.00490 / 0.00086 / 0.00055 (azalma 82.5 / 88.7 %); RF_tt 0.00105 / 0.000272 / 0.000164 %; RF_std 0.000327 / 5.73e-05 / 3.68e-05 %
+Hız, 30 kHz örnek (kapalı / 5/7 / 6h): ort 1500.0000 / 1500.0000 / 1500.0000 rpm; tepe-tepe 0.0147 / 0.0031 / 0.0014 (azalma 79.1 / 90.3 %); std 0.00491 / 0.00074 / 0.00035 (azalma 84.9 / 92.9 %); RF_tt 0.000982 / 0.000205 / 9.57e-05 %; RF_std 0.000327 / 4.95e-05 / 2.31e-05 %
+i_d, 30 kHz örnek (kapalı / 5/7 / 6h): ort -0.9292 / -0.9292 / -0.9292 A; tepe-tepe 0.0806 / 0.0522 / 0.0283 (azalma 35.2 / 64.9 %); std 0.02507 / 0.01090 / 0.00434 (azalma 56.5 / 82.7 %); RF_tt -8.67 / -5.62 / -3.04 %; RF_std -2.7 / -1.17 / -0.467 %
+i_q, 30 kHz örnek (kapalı / 5/7 / 6h): ort 4.8848 / 4.8848 / 4.8848 A; tepe-tepe 0.0127 / 0.0070 / 0.0043 (azalma 45.2 / 66.1 %); std 0.00390 / 0.00162 / 0.00064 (azalma 58.5 / 83.5 %); RF_tt 0.26 / 0.142 / 0.0883 %; RF_std 0.0798 / 0.0331 / 0.0132 %
+Tork  6·fe ( 600 Hz) bileşeni (30 kHz örnek): kapalı  3.771  5/7  0.004  6h  0.003 mN·m   azalma   99.9 /   99.9 %
+Tork 12·fe (1200 Hz) bileşeni (30 kHz örnek): kapalı  0.978  5/7  0.992  6h  0.003 mN·m   azalma   -1.4 /   99.7 %
+Tork 18·fe (1800 Hz) bileşeni (30 kHz örnek): kapalı  0.395  5/7  0.403  6h  0.003 mN·m   azalma   -2.0 /   99.3 %
+HCA enjeksiyonu (α, pencere ort.) ve ölü zaman teorisi (4/π)·9.3 V/k:
+   k   teori [V]   2|U_k| 5/7 [V]   2|U_k| 6h [V]   6h/teori   2|E_k| 6h pencere [mA]
+   5      2.368          2.376            2.379       1.004       0.0055
+   7      1.692          1.682            1.699       1.004       0.0036
+  11      1.076              —            1.080       1.003       0.0021
+  13      0.911              —            0.914       1.004       0.0053
+  17      0.697              —            0.698       1.002       0.0024
+  19      0.623              —            0.623       1.000       0.0070
+Veriden etkin tesis (tanı): X_k = (I_k(açık) − I_k(kapalı)) / U_k(açık); I: tik anında i_a fazörü, U: u_α fazörü (tutulan değer); HCA'nın gördüğü örnek→örnek tesis. Sağda aynı formül 5/7 (FOC_HCA) koşusuyla:
+   k   |X| veri   ∠X veri   |X| model  ∠X model   kullanılan Ki açısı   faz hatası: model / veri  (±90° sınırı)   | 5/7 koşusu: |X|  ∠X
+   5   0.00768    -13.71   0.00713    -19.65         19.65°              -0.00° /   +5.94°   | 0.00768  -15.45
+   7   0.00806    -29.22   0.00677    -28.91         28.91°              -0.00° /   -0.31°   | 0.00808  -31.71
+  11   0.00643    -35.49   0.00594    -44.01         28.91°             -15.10° /   -6.58°
+  13   0.00625    -45.42   0.00554    -50.26         28.91°             -21.35° /  -16.51°
+  17   0.00515    -48.76   0.00479    -60.79         28.91°             -31.88° /  -19.85°
+  19   0.00494    -56.46   0.00447    -65.26         28.91°             -36.35° /  -27.55°
+Yakınsama τ_k: ln(2|E_k|) uydurması 0.37–0.50 s; öngörü = 1/(|Ki||X|cos(faz hatası)), Kp yolu hariç, X = model ya da veri:
+   k   τ 5/7 [ms]  τ 6h [ms]  R² 6h   öngörü model/veri [ms]  2|E_k| 0.60 s → 0.70 s [mA] (6h)  max|Ki||E| rampa (6h)  >58.6?
+   5       36.4       36.5   1.000       40.0 /  37.4       0.0128 →  0.0022                132.3               evet
+   7       34.0       33.4   0.998       40.0 /  33.6       0.0098 →  0.0007                 96.9               evet
+  11          —       38.7   0.999       45.1 /  40.5       0.0068 →  0.0007                 63.0               evet
+  13          —       42.2   0.999       48.9 /  42.1       0.0123 →  0.0022                 55.3               hayır
+  17          —       39.9   0.999       50.9 /  42.8       0.0047 →  0.0015                 50.4               hayır
+  19          —       47.0   0.998       55.4 /  45.5       0.0134 →  0.0033                 46.7               hayır
+HCA toplam çıkış tepe, 5/7 (FOC_HCA): tüm koşu |u_α| 3.921 V, |u_β| 3.946 V; pencere |u_α| 3.921 V, |u_β| 3.946 V; sınır ±8 V, sınırdaki örnek 0
+HCA toplam çıkış tepe, 6 harmonik: tüm koşu |u_α| 5.705 V, |u_β| 5.531 V; pencere |u_α| 5.704 V, |u_β| 5.531 V; sınır ±8 V, sınırdaki örnek 0

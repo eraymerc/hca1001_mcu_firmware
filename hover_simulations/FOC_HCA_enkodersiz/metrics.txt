@@ -1,0 +1,199 @@
+FOC_HCA_enkodersiz — enkodersiz FOC (aktif akı Ortega gözlemcisi + PLL) + 6 harmonikli HCA, 2 µs ölü zaman, CCR önyükleme gecikmesi
+[off] 2572479 satır, t_son = 2.1500 s, pencere 2.05–2.15 s, fe(pencere) = 100.0000 Hz, HCA_Process 258006 (tekrar 193506, tekil 64500, beklenen ≈ 64500), hca_ctl sonu 0.00, |t_kesin − t_csv| maks 0.500 µs
+[on] 2568458 satır, t_son = 2.1500 s, pencere 2.05–2.15 s, fe(pencere) = 100.0000 Hz, HCA_Process 258006 (tekrar 193506, tekil 64500, beklenen ≈ 64500), hca_ctl sonu 1.00, |t_kesin − t_csv| maks 0.500 µs
+[enc_off] 823076 satır, t_son = 0.7000 s, pencere 0.60–0.70 s, fe(pencere) = 100.0000 Hz, HCA_Process 84695 (tekrar 63695, tekil 21000, beklenen ≈ 21001), hca_ctl sonu 0.00
+[enc_on] 820580 satır, t_son = 0.7000 s, pencere 0.60–0.70 s, fe(pencere) = 100.0000 Hz, HCA_Process 84695 (tekrar 63695, tekil 21000, beklenen ≈ 21001), hca_ctl sonu 1.00
+[encd_off] 820760 satır, t_son = 0.7000 s, pencere 0.60–0.70 s, fe(pencere) = 100.0000 Hz, HCA_Process 84695 (tekrar 63695, tekil 21000, beklenen ≈ 21001), hca_ctl sonu 0.00
+[encd_on] 821437 satır, t_son = 0.7000 s, pencere 0.60–0.70 s, fe(pencere) = 100.0000 Hz, HCA_Process 84695 (tekrar 63695, tekil 21000, beklenen ≈ 21001), hca_ctl sonu 1.00
+[dtk_off] 2634365 satır, t_son = 2.1500 s, pencere 2.05–2.15 s, fe(pencere) = 100.0000 Hz, HCA_Process 258002 (tekrar 193502, tekil 64500, beklenen ≈ 64500), hca_ctl sonu 0.00, |t_kesin − t_csv| maks 0.500 µs
+[dtk_on] 2633909 satır, t_son = 2.1500 s, pencere 2.05–2.15 s, fe(pencere) = 100.0000 Hz, HCA_Process 258002 (tekrar 193502, tekil 64500, beklenen ≈ 64500), hca_ctl sonu 1.00, |t_kesin − t_csv| maks 0.500 µs
+[lpf] 2570318 satır, t_son = 2.1500 s, pencere 2.05–2.15 s, fe(pencere) = 100.0000 Hz, HCA_Process 258006 (tekrar 193506, tekil 64500, beklenen ≈ 64500), hca_ctl sonu 1.00, |t_kesin − t_csv| maks 0.500 µs
+
+[1] Gözlemci, kararlı hal (1500 rpm, 3 N·m), tick örnekleri; açı hatası = kestirim − gerçek θe
+  HCA kapalı                           θ̂ (PLL): ort   8.194°  tt  0.054°  std  0.018°  6·fe 0.0257°  12·fe 0.0018°
+  HCA kapalı                           θ_obs   : ort   8.194°  tt  0.391°  std  0.137°  6·fe 0.1919°  12·fe 0.0272°
+  HCA kapalı                           ω̂m − ω : ort  -0.0001 rad/s  tt  0.8562  std  0.3020  6·fe  0.4218 rad/s;  |η̂|/ψa_ref = 1.1989
+  HCA açık                             θ̂ (PLL): ort   8.157°  tt  0.061°  std  0.019°  6·fe 0.0258°  12·fe 0.0020°
+  HCA açık                             θ_obs   : ort   8.157°  tt  0.394°  std  0.138°  6·fe 0.1921°  12·fe 0.0301°
+  HCA açık                             ω̂m − ω : ort  -0.0001 rad/s  tt  0.8685  std  0.3042  6·fe  0.4238 rad/s;  |η̂|/ψa_ref = 1.1991
+  ÖZD, HCA kapalı                      θ̂ (PLL): ort  -0.070°  tt  0.016°  std  0.006°  6·fe 0.0013°  12·fe 0.0003°
+  ÖZD, HCA kapalı                      θ_obs   : ort  -0.070°  tt  0.094°  std  0.024°  6·fe 0.0100°  12·fe 0.0042°
+  ÖZD, HCA kapalı                      ω̂m − ω : ort  -0.0001 rad/s  tt  0.2126  std  0.0529  6·fe  0.0216 rad/s;  |η̂|/ψa_ref = 1.0017
+  ÖZD, HCA açık                        θ̂ (PLL): ort  -0.025°  tt  0.019°  std  0.007°  6·fe 0.0008°  12·fe 0.0002°
+  ÖZD, HCA açık                        θ_obs   : ort  -0.025°  tt  0.106°  std  0.027°  6·fe 0.0061°  12·fe 0.0026°
+  ÖZD, HCA açık                        ω̂m − ω : ort  -0.0001 rad/s  tt  0.2429  std  0.0583  6·fe  0.0136 rad/s;  |η̂|/ψa_ref = 1.0017
+  tarama: ω̂m AGF, HCA açık            θ̂ (PLL): ort   8.146°  tt  0.056°  std  0.018°  6·fe 0.0258°  12·fe 0.0020°
+  tarama: ω̂m AGF, HCA açık            θ_obs   : ort   8.146°  tt  0.391°  std  0.138°  6·fe 0.1918°  12·fe 0.0299°
+  tarama: ω̂m AGF, HCA açık            ω̂m − ω : ort  -0.0000 rad/s  tt  0.8599  std  0.3037  6·fe  0.4232 rad/s;  |η̂|/ψa_ref = 1.1991
+  tarama: HCA açık, CCR gecikmesi YOK  θ̂ (PLL): ort   8.155°  tt  0.059°  std  0.019°  6·fe 0.0258°  12·fe 0.0020°
+  tarama: HCA açık, CCR gecikmesi YOK  θ_obs   : ort   8.155°  tt  0.416°  std  0.139°  6·fe 0.1920°  12·fe 0.0300°
+  tarama: HCA açık, CCR gecikmesi YOK  ω̂m − ω : ort  -0.0001 rad/s  tt  0.9154;  |η̂|/ψa_ref = 1.1991
+
+[2] Etkileşim: HCA, gözlemcinin açı hatasını değiştiriyor mu? Aynı pencere (2.05–2.15 s), HCA kapalı → açık
+  doğrudan (gözlemciye ham v):
+    θ_obs: ortalama 8.194° → 8.157° (fark -0.037°); 6·fe 0.1919 → 0.1921°; 12·fe 0.0272 → 0.0301°; tt 0.391 → 0.394°
+    θ̂   : ortalama 8.194° → 8.157° (fark -0.037°); 6·fe 0.0257 → 0.0258°; 12·fe 0.0018 → 0.0020°; tt 0.054 → 0.061°
+    ω̂m − ω 6·fe 0.4218 → 0.4238 rad/s; |η̂|/ψa_ref 1.1989 → 1.1991
+  ÖZD (gözlemciye ölü zaman düzeltmeli v):
+    θ_obs: ortalama -0.070° → -0.025° (fark +0.045°); 6·fe 0.0100 → 0.0061°; 12·fe 0.0042 → 0.0026°; tt 0.094 → 0.106°
+    θ̂   : ortalama -0.070° → -0.025° (fark +0.045°); 6·fe 0.0013 → 0.0008°; 12·fe 0.0003 → 0.0002°; tt 0.016 → 0.019°
+    ω̂m − ω 6·fe 0.0216 → 0.0136 rad/s; |η̂|/ψa_ref 1.0017 → 1.0017
+  Zincir (tick örnekleri, 600 Hz bileşeni, pencere): ω̂m → hız PI'ı (Kp_s = 0.14206) → iq_ref → akım PI'ı ↔ HCA
+    enkodersiz, HCA kapalı                    : ω̂m 0.4246 rad/s, Kp_s·ω̂m  60.33 mA, iq_ref  60.31 mA, gerçek iq  60.09 mA
+    enkodersiz, HCA açık                      : ω̂m 0.4240 rad/s, Kp_s·ω̂m  60.24 mA, iq_ref  60.22 mA, gerçek iq   0.88 mA
+    enkodersiz+ÖZD, HCA kapalı                : ω̂m 0.0220 rad/s, Kp_s·ω̂m   3.13 mA, iq_ref   3.13 mA, gerçek iq   3.19 mA
+    enkodersiz+ÖZD, HCA açık                  : ω̂m 0.0135 rad/s, Kp_s·ω̂m   1.92 mA, iq_ref   1.92 mA, gerçek iq   0.82 mA
+    tarama: enkodersiz, ω̂m 50 Hz AGF, HCA açık: ω̂m 0.4234 rad/s, Kp_s·ω̂m  60.15 mA, iq_ref   5.00 mA, gerçek iq   0.42 mA
+
+[3] enkodersiz, HCA kapalı: devir teslim, yakınsama, izleyici
+  hizalama 1 (−90°), son 50 ms: rotor − hedef -89.5 … 10.0°
+  hizalama 2 (0°), son 50 ms: rotor − hedef -5.0 … 11.5°
+  devir teslim tick'i 500.000 ms: Δ = θ_f − θ̂ = -68.70°, θ̂ hatası -13.56°, θ_obs hatası -11.42°
+  θ̂ hatası: önceki 50 ms -18.9 … -2.7°, sonraki 200 ms -13.6 … 51.3°, sonraki 300 ms |maks| 51.3°
+  v_αβ adımı 0.289 V (önceki 50 ms maks 2.209, ort 0.111 V); |i_s| önceki 50 ms 2.983–3.020 A, sonraki 100 ms maks 3.385 A
+  ω − ω_ref: önceki 50 ms -2.40 … +2.39, sonraki 200 ms -2.40 … +3.04 rad/s
+  hizalama 1 sonu             : θ̂ hatası ort   18.27°, aralık   -5.84 …   42.79°
+  hizalama 2 sonu             : θ̂ hatası ort   -3.63°, aralık   -5.88 …   -1.34°
+  I/f 0.40–0.50 s             : θ̂ hatası ort   -7.24°, aralık  -18.85 …    3.87°
+  CL 0.55–0.60 s (~430 rpm)   : θ̂ hatası ort   45.89°, aralık   29.56 …   51.30°
+  CL 0.90–1.00 s (~900 rpm)   : θ̂ hatası ort   13.45°, aralık   11.46 …   15.69°
+  CL 1.20–1.30 s (~1400 rpm)  : θ̂ hatası ort    5.94°, aralık    5.26 …    6.70°
+  |θ̂ hatası| < 30.0° kalıcı: yükten önce (t < 1.35 s)   707.6 ms, koşu sonuna dek   707.6 ms
+  |θ̂ hatası| < 10.0° kalıcı: yükten önce (t < 1.35 s)  1049.3 ms, koşu sonuna dek  1432.5 ms
+  |θ̂ hatası| <  5.0° kalıcı: yükten önce (t < 1.35 s)  1335.1 ms, koşu sonuna dek     nan ms
+  kapalı çevrim: |η̂|/ψa_ref 1.098 … 1.402 (eşik 0.5–1.5), |ε| maks 0.069 (eşik 0.5), gözlemci kayıp bayrağı hiç kalkmadı
+  firmware kontrolleri: |ω̂e| maks 637 rad/s (kıskaç 2π·1 kHz = 6283); |η̂| min (t > 10 ms) 104.85 mWb (PLL güncelleme eşiği 1 mWb); kapalı çevrimde ω_ref min 300.0 rpm (taban 240 rpm); |ω_ref − ω̂m| maks 244.8 rpm, > 400 rpm en uzun 0.0 ms (açma: 100 ms)
+  hız: rampa sonu tepe 159.251 rad/s; yük düşümü min 132.452 rad/s (-235.2 rpm)
+  gerilim vektörü sınırında tick: 9 (hizalama 9, I/f 0, kapalı çevrim 0)
+
+[3] enkodersiz, HCA açık: devir teslim, yakınsama, izleyici
+  hizalama 1 (−90°), son 50 ms: rotor − hedef -89.5 … 10.0°
+  hizalama 2 (0°), son 50 ms: rotor − hedef -5.0 … 11.5°
+  devir teslim tick'i 500.000 ms: Δ = θ_f − θ̂ = -68.70°, θ̂ hatası -13.56°, θ_obs hatası -11.42°
+  θ̂ hatası: önceki 50 ms -18.9 … -2.7°, sonraki 200 ms -13.6 … 51.3°, sonraki 300 ms |maks| 51.3°
+  v_αβ adımı 0.289 V (önceki 50 ms maks 2.209, ort 0.111 V); |i_s| önceki 50 ms 2.983–3.020 A, sonraki 100 ms maks 3.385 A
+  ω − ω_ref: önceki 50 ms -2.40 … +2.39, sonraki 200 ms -2.40 … +3.04 rad/s
+  hizalama 1 sonu             : θ̂ hatası ort   18.27°, aralık   -5.84 …   42.79°
+  hizalama 2 sonu             : θ̂ hatası ort   -3.63°, aralık   -5.88 …   -1.34°
+  I/f 0.40–0.50 s             : θ̂ hatası ort   -7.24°, aralık  -18.85 …    3.87°
+  CL 0.55–0.60 s (~430 rpm)   : θ̂ hatası ort   45.89°, aralık   29.56 …   51.30°
+  CL 0.90–1.00 s (~900 rpm)   : θ̂ hatası ort   13.45°, aralık   11.46 …   15.69°
+  CL 1.20–1.30 s (~1400 rpm)  : θ̂ hatası ort    5.94°, aralık    5.26 …    6.70°
+  |θ̂ hatası| < 30.0° kalıcı: yükten önce (t < 1.35 s)   707.6 ms, koşu sonuna dek   707.6 ms
+  |θ̂ hatası| < 10.0° kalıcı: yükten önce (t < 1.35 s)  1049.3 ms, koşu sonuna dek  1432.5 ms
+  |θ̂ hatası| <  5.0° kalıcı: yükten önce (t < 1.35 s)  1335.1 ms, koşu sonuna dek     nan ms
+  kapalı çevrim: |η̂|/ψa_ref 1.098 … 1.402 (eşik 0.5–1.5), |ε| maks 0.069 (eşik 0.5), gözlemci kayıp bayrağı hiç kalkmadı
+  firmware kontrolleri: |ω̂e| maks 637 rad/s (kıskaç 2π·1 kHz = 6283); |η̂| min (t > 10 ms) 104.85 mWb (PLL güncelleme eşiği 1 mWb); kapalı çevrimde ω_ref min 300.0 rpm (taban 240 rpm); |ω_ref − ω̂m| maks 244.8 rpm, > 400 rpm en uzun 0.0 ms (açma: 100 ms)
+  hız: rampa sonu tepe 159.251 rad/s; yük düşümü min 132.452 rad/s (-235.2 rpm)
+  gerilim vektörü sınırında tick: 9 (hizalama 9, I/f 0, kapalı çevrim 0)
+
+[3] enkodersiz+ÖZD, HCA kapalı: devir teslim, yakınsama, izleyici
+  hizalama 1 (−90°), son 50 ms: rotor − hedef -89.5 … 10.0°
+  hizalama 2 (0°), son 50 ms: rotor − hedef -5.0 … 11.5°
+  devir teslim tick'i 500.000 ms: Δ = θ_f − θ̂ = -82.12°, θ̂ hatası -0.14°, θ_obs hatası 0.12°
+  θ̂ hatası: önceki 50 ms -0.2 … 0.1°, sonraki 200 ms -0.7 … 13.7°, sonraki 300 ms |maks| 13.7°
+  v_αβ adımı 0.292 V (önceki 50 ms maks 2.209, ort 0.111 V); |i_s| önceki 50 ms 2.983–3.020 A, sonraki 100 ms maks 3.004 A
+  ω − ω_ref: önceki 50 ms -2.40 … +2.39, sonraki 200 ms -3.29 … +0.45 rad/s
+  hizalama 1 sonu             : θ̂ hatası ort   -6.25°, aralık   -8.88 …    2.00°
+  hizalama 2 sonu             : θ̂ hatası ort    4.96°, aralık    4.69 …    5.27°
+  I/f 0.40–0.50 s             : θ̂ hatası ort    0.54°, aralık   -0.24 …    2.54°
+  CL 0.55–0.60 s (~430 rpm)   : θ̂ hatası ort    1.71°, aralık   -0.05 …   11.76°
+  CL 0.90–1.00 s (~900 rpm)   : θ̂ hatası ort   -0.37°, aralık   -0.40 …   -0.34°
+  CL 1.20–1.30 s (~1400 rpm)  : θ̂ hatası ort   -0.44°, aralık   -0.47 …   -0.42°
+  |θ̂ hatası| < 30.0° kalıcı: yükten önce (t < 1.35 s)   101.0 ms, koşu sonuna dek   101.0 ms
+  |θ̂ hatası| < 10.0° kalıcı: yükten önce (t < 1.35 s)   551.7 ms, koşu sonuna dek   551.7 ms
+  |θ̂ hatası| <  5.0° kalıcı: yükten önce (t < 1.35 s)   556.9 ms, koşu sonuna dek   556.9 ms
+  kapalı çevrim: |η̂|/ψa_ref 0.966 … 1.119 (eşik 0.5–1.5), |ε| maks 0.068 (eşik 0.5), gözlemci kayıp bayrağı hiç kalkmadı
+  firmware kontrolleri: |ω̂e| maks 642 rad/s (kıskaç 2π·1 kHz = 6283); |η̂| min (t > 10 ms) 65.41 mWb (PLL güncelleme eşiği 1 mWb); kapalı çevrimde ω_ref min 300.0 rpm (taban 240 rpm); |ω_ref − ω̂m| maks 229.5 rpm, > 400 rpm en uzun 0.0 ms (açma: 100 ms)
+  hız: rampa sonu tepe 159.305 rad/s; yük düşümü min 133.671 rad/s (-223.5 rpm)
+  gerilim vektörü sınırında tick: 9 (hizalama 9, I/f 0, kapalı çevrim 0)
+
+[3] enkodersiz+ÖZD, HCA açık: devir teslim, yakınsama, izleyici
+  hizalama 1 (−90°), son 50 ms: rotor − hedef -89.5 … 10.0°
+  hizalama 2 (0°), son 50 ms: rotor − hedef -5.0 … 11.5°
+  devir teslim tick'i 500.000 ms: Δ = θ_f − θ̂ = -82.12°, θ̂ hatası -0.14°, θ_obs hatası 0.12°
+  θ̂ hatası: önceki 50 ms -0.2 … 0.1°, sonraki 200 ms -0.7 … 13.7°, sonraki 300 ms |maks| 13.7°
+  v_αβ adımı 0.292 V (önceki 50 ms maks 2.209, ort 0.111 V); |i_s| önceki 50 ms 2.983–3.020 A, sonraki 100 ms maks 3.004 A
+  ω − ω_ref: önceki 50 ms -2.40 … +2.39, sonraki 200 ms -3.29 … +0.45 rad/s
+  hizalama 1 sonu             : θ̂ hatası ort   -6.25°, aralık   -8.88 …    2.00°
+  hizalama 2 sonu             : θ̂ hatası ort    4.96°, aralık    4.69 …    5.27°
+  I/f 0.40–0.50 s             : θ̂ hatası ort    0.54°, aralık   -0.24 …    2.54°
+  CL 0.55–0.60 s (~430 rpm)   : θ̂ hatası ort    1.71°, aralık   -0.05 …   11.76°
+  CL 0.90–1.00 s (~900 rpm)   : θ̂ hatası ort   -0.37°, aralık   -0.40 …   -0.34°
+  CL 1.20–1.30 s (~1400 rpm)  : θ̂ hatası ort   -0.44°, aralık   -0.47 …   -0.42°
+  |θ̂ hatası| < 30.0° kalıcı: yükten önce (t < 1.35 s)   101.0 ms, koşu sonuna dek   101.0 ms
+  |θ̂ hatası| < 10.0° kalıcı: yükten önce (t < 1.35 s)   551.7 ms, koşu sonuna dek   551.7 ms
+  |θ̂ hatası| <  5.0° kalıcı: yükten önce (t < 1.35 s)   556.9 ms, koşu sonuna dek   556.9 ms
+  kapalı çevrim: |η̂|/ψa_ref 0.966 … 1.119 (eşik 0.5–1.5), |ε| maks 0.068 (eşik 0.5), gözlemci kayıp bayrağı hiç kalkmadı
+  firmware kontrolleri: |ω̂e| maks 642 rad/s (kıskaç 2π·1 kHz = 6283); |η̂| min (t > 10 ms) 65.41 mWb (PLL güncelleme eşiği 1 mWb); kapalı çevrimde ω_ref min 300.0 rpm (taban 240 rpm); |ω_ref − ω̂m| maks 229.5 rpm, > 400 rpm en uzun 0.0 ms (açma: 100 ms)
+  hız: rampa sonu tepe 159.305 rad/s; yük düşümü min 133.671 rad/s (-223.5 rpm)
+  gerilim vektörü sınırında tick: 9 (hizalama 9, I/f 0, kapalı çevrim 0)
+
+[4] Faz-A akımı ve HCA — karşılaştırma tablosu (aynı çalışma noktası: 1500 rpm, 3 N·m, fe = 100 Hz)
+    enk = enkoder FOC_HCA_varyant2 (CCR gecikmesi YOK); enk+gck = enkoder + CCR gecikmesi (enkoder_gecikme/);
+    enks = enkodersiz (bu klasör, CCR gecikmesi VAR); ÖZD = enkodersiz + gözlemci girişinde ölü zaman düzeltmesi.
+    Enkoder koşularında hız PI'ı FOC_HCA'nın SO kazançları
+    (Kp 2.109, Ki 794), enkodersizde aşama 1'in kazançları (Kp 0.142, Ki 2.143).
+                                enk kapalı      enk açık   enk+gck kpl  enk+gck açık   enks kapalı     enks açık    ÖZD kapalı      ÖZD açık      AGF açık
+  temel [A]                         4.9682        4.9682        4.9682        4.9682        5.0241        5.0233        4.9682        4.9682        5.0234
+  3. harmonik ham [mA]               0.003         0.005         0.007         0.002         0.038         1.522         0.032         0.017         0.028
+  5. harmonik ham [mA]              18.252         0.058        19.008         0.055        22.305         1.014        17.564         0.822         0.982
+  7. harmonik ham [mA]              13.718         0.117        14.614         0.105        38.896         1.224        15.966         0.756         0.910
+  9. harmonik ham [mA]               0.007         0.013         0.006         0.015         0.013         1.286         0.013         0.018         0.015
+  11. harmonik ham [mA]              6.963         0.040         8.041         0.034         3.605         0.595         7.692         0.526         0.625
+  13. harmonik ham [mA]              5.740         0.215         6.793         0.210        10.922         0.530         7.404         0.381         0.790
+  17. harmonik ham [mA]              3.606         0.058         4.532         0.066         2.990         0.686         4.486         0.245         0.601
+  19. harmonik ham [mA]              3.109         0.232         3.951         0.239         5.416         0.925         4.270         0.274         0.637
+  23. harmonik ham [mA]              2.150         2.207         2.808         2.945         2.152         2.787         2.892         2.866         2.721
+  25. harmonik ham [mA]              1.909         1.961         2.499         2.601         3.080         2.799         2.662         2.670         2.734
+  THD(3..13) ham [%]                 0.494         0.005         0.527         0.005         0.921         0.053         0.524         0.026         0.033
+  THD(2..40) ham [%]                 0.510         0.079         0.551         0.103         0.935         0.121         0.570         0.205         0.107
+  THD(≤2 kHz) ham [%]                0.504         0.016         0.542         0.010         0.930         0.063         0.559         0.174         0.039
+  THD(3..13) 2kHz LPF [%]            0.469         0.004         0.499         0.004         0.871         0.051         0.494         0.024         0.031
+  THD(2..40) 2kHz LPF [%]            0.477         0.048         0.511         0.062         0.878         0.084         0.528         0.182         0.069
+  THD(≤2 kHz) 2kHz LPF [%]           0.475         0.014         0.508         0.008         0.876         0.057         0.524         0.170         0.035
+  5. harm., tick örn. [mA]          18.259         0.005        19.023         0.005        22.263         1.001        17.577         0.806         0.956
+  7. harm., tick örn. [mA]          13.696         0.093        14.601         0.093        38.993         1.231        15.977         0.773         0.921
+  11. harm., tick örn. [mA]          6.948         0.057         8.036         0.055         3.583         0.593         7.700         0.519         0.621
+  13. harm., tick örn. [mA]          5.710         0.196         6.776         0.202        10.948         0.556         7.397         0.384         0.806
+  17. harm., tick örn. [mA]          3.589         0.047         4.528         0.051         2.977         0.676         4.487         0.224         0.605
+  19. harm., tick örn. [mA]          3.079         0.246         3.935         0.244         5.423         0.948         4.264         0.265         0.639
+  tork 6·fe [mN·m]                   3.773         0.003         3.660         0.003        38.834         1.376         2.049         0.974         1.238
+  tork 12·fe [mN·m]                  0.979         0.134         1.080         0.138         5.213         0.689         1.109         0.568         0.874
+  tork 18·fe [mN·m]                  0.396         0.002         0.510         0.010         1.579         0.865         0.743         0.294         0.817
+  tork tt, tick [mN·m]               9.127         1.473         9.043         1.811        79.462        11.027        19.171        20.942         4.419
+  tork std, tick [mN·m]              2.778         0.254         2.735         0.319        27.757         1.912         4.880         5.306         1.246
+  hız tt, tick [rpm]                0.0147        0.0017        0.0143        0.0015        0.1480        0.0327        0.0440        0.0511        0.0111
+  i_d tt, tick [mA]                 80.588        28.464        88.077        35.348        64.834        38.122        93.055        40.091        34.399
+  i_q tt, tick [mA]                 12.706         4.378        13.478         5.336       126.111        16.757        26.852        31.093         8.955
+  ort. gerçek i_d [A]              -0.9258       -0.9255       -0.9259       -0.9256       -1.6389       -1.6359       -0.9197       -0.9234       -1.6349
+  ort. gerçek i_q [A]               4.8812        4.8811        4.8813        4.8811        4.7480        4.7496        4.8823        4.8814        4.7497
+  ort. T_em [N·m]                   3.0079        3.0078        3.0080        3.0078        3.0071        3.0078        3.0079        3.0077        3.0077
+  fe (pencere) [Hz]               100.0000      100.0000      100.0000      100.0000      100.0000      100.0000      100.0000      100.0000      100.0000
+
+  HCA enjeksiyonu 2|U_k| (α, pencere ort.) ve ölü zaman teorisi (4/π)·9.3 V/k; τ_k (R²); 2|E_k| pencere başı → sonu
+   k  teori [V]   2|U|    enk açık   2|U| enk+gck açık   2|U|   enks açık   2|U|    ÖZD açık   2|U|    AGF açık   τ    enk açık   τ enk+gck açık   τ   enks açık   τ    ÖZD açık   τ    AGF açık   2|E| enks açık [µA]   maks|Ki||E| rampa (enks)
+   5     2.368               2.378               2.378               3.885               2.399               2.203       36.5 (1.000)       34.4 (1.000)       52.1 (0.995)       40.1 (0.992)       38.5 (0.988)     212.96 →   37.62     142.6 >58.6
+   7     1.692               1.687               1.689               5.584               1.694               1.863       33.5 (0.998)       34.9 (0.994)       45.2 (0.995)       27.1 (0.943)       31.6 (0.966)     142.79 →   86.09     127.4 >58.6
+  11     1.076               1.079               1.078               0.493               1.139               0.968       38.8 (0.999)       37.8 (0.998)      270.9 (0.195)       38.6 (0.926)       42.0 (0.874)     113.33 →  102.86      58.5 
+  13     0.911               0.883               0.890               1.786               0.879               1.033       42.2 (0.999)       44.2 (0.997)       58.1 (0.954)       42.6 (0.925)       41.0 (0.923)      90.28 →   99.02      63.0 >58.6
+  17     0.697               0.688               0.690               0.406               0.722               0.584       39.8 (0.999)       40.4 (0.998)     1072.8 (0.007)       41.3 (0.907)       57.3 (0.514)      89.28 →   45.86      50.0 
+  19     0.623               0.677               0.665               1.051               0.574               0.727       47.6 (0.999)       58.1 (0.999)       49.4 (0.956)       56.7 (0.969)       63.1 (0.939)      79.23 →   31.45      53.2 
+  2|E_k| (α) pencere başı → sonu [µA]:
+   5      enk açık   12.73 →    2.40   enk+gck açık    9.67 →    2.27     enks açık  212.96 →   37.62      ÖZD açık   81.94 →   23.06      AGF açık   97.84 →   25.69
+   7      enk açık    9.73 →    0.80   enk+gck açık    7.10 →    1.13     enks açık  142.79 →   86.09      ÖZD açık   27.17 →   21.83      AGF açık   75.77 →   64.28
+  11      enk açık    7.01 →    0.68   enk+gck açık    2.82 →    1.47     enks açık  113.33 →  102.86      ÖZD açık   57.78 →   24.32      AGF açık   84.93 →   27.80
+  13      enk açık   11.99 →    2.09   enk+gck açık   12.51 →    2.89     enks açık   90.28 →   99.02      ÖZD açık   60.64 →   29.03      AGF açık   85.55 →   15.68
+  17      enk açık    4.61 →    1.52   enk+gck açık    4.46 →    3.26     enks açık   89.28 →   45.86      ÖZD açık  113.51 →   33.28      AGF açık  179.43 →   21.75
+  19      enk açık   14.96 →    3.61   enk+gck açık   38.37 →    5.38     enks açık   79.23 →   31.45      ÖZD açık   58.70 →   54.89      AGF açık  118.71 →   26.93
+  HCA toplam çıkış tepe, enkoder, HCA açık: tüm koşu |u_α| 5.680 V, |u_β| 5.468 V; pencere 5.677 / 5.468 V; ±8 V sınırına hiç ulaşılmadı
+  HCA toplam çıkış tepe, enkoder+gecikme, HCA açık: tüm koşu |u_α| 5.715 V, |u_β| 5.497 V; pencere 5.684 / 5.479 V; ±8 V sınırına hiç ulaşılmadı
+  HCA toplam çıkış tepe, enkodersiz, HCA açık: tüm koşu |u_α| 8.000 V, |u_β| 8.000 V; pencere 8.000 / 8.000 V; ilk ±8 V örneği 1.8037 s, pencerede sınırdaki tick oranı 25.3 % — τ uydurması ve pencere değerleri KARARLI HAL DEĞİL (doymuş)
+  HCA toplam çıkış tepe, enkodersiz+ÖZD, HCA açık: tüm koşu |u_α| 5.767 V, |u_β| 5.790 V; pencere 5.767 / 5.769 V; ±8 V sınırına hiç ulaşılmadı
+  HCA toplam çıkış tepe, tarama: enkodersiz, ω̂m 50 Hz AGF, HCA açık: tüm koşu |u_α| 5.804 V, |u_β| 5.787 V; pencere 5.782 / 5.780 V; ±8 V sınırına hiç ulaşılmadı
+
+[5] Etkileşim — azalmalar (HCA kapalı → açık), aynı sürücüde:
+  enkoder         : THD(3..13) 0.494 → 0.005 % (99.0 %), THD(≤2 kHz) 0.504 → 0.016 %, tork 6·fe 3.773 → 0.003 mN·m, 12·fe 0.979 → 0.134
+  enkoder+gecikme : THD(3..13) 0.527 → 0.005 % (99.1 %), THD(≤2 kHz) 0.542 → 0.010 %, tork 6·fe 3.660 → 0.003 mN·m, 12·fe 1.080 → 0.138
+  enkodersiz      : THD(3..13) 0.921 → 0.053 % (94.2 %), THD(≤2 kHz) 0.930 → 0.063 %, tork 6·fe 38.834 → 1.376 mN·m, 12·fe 5.213 → 0.689
+  enkodersiz+ÖZD  : THD(3..13) 0.524 → 0.026 % (95.0 %), THD(≤2 kHz) 0.559 → 0.174 %, tork 6·fe 2.049 → 0.974 mN·m, 12·fe 1.109 → 0.568

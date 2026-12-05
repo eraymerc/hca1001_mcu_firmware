@@ -1,0 +1,60 @@
+foc_enkodersiz.hvr — enkodersiz FOC (aktif akı Ortega gözlemcisi + PLL)
+1800923 satır, t_son = 1.9500 s, 58498 kontrol tick'i (30 kHz)
+γ = 25000 (λ = γ·ψm² = 245.0 rad/s);  PLL ωn = 2π·40 Hz = 251.3 rad/s, ζ = 1, Kp = 502.65, Ki = 63165
+Açı hataları: θ̂ = PLL açısı (Park/ters Park'ta kullanılan), θ_obs = gözlemcinin ham açısı;
+hepsi tick anında (kontrolcünün kullandığı değer), gerçek θe'ye göre, ±180°'ye sarılmış.
+
+[1] Kararlı hal, 1.75–1.95 s (1500 rpm, 3 N·m), 5998 tick, fe = 99.997 Hz
+  θ̂ − θe (PLL): ortalama     0.848 m°  tepe-tepe    2.275 m°  std   0.570 m°  6·fe (600 Hz) genliği   0.0050 m°
+  θ_obs − θe   : ortalama     1.295 m°  tepe-tepe    0.725 m°  std   0.184 m°  6·fe (600 Hz) genliği   0.0802 m°
+  ω̂m − ω       : ortalama  -0.0146 mrad/s (-0.1398 mrpm)  tepe-tepe  1.3437 mrad/s  std  0.3664 mrad/s  6·fe genliği  0.1763 mrad/s
+  ω ortalama 157.07525 rad/s (1499.958 rpm), id -0.9281 A, iq 4.8809 A, Te 3.0080 N·m
+  |η̂| = 102.7107 mWb, ψa_ref = 102.7113 mWb (ψm + (Ld−Lq)·id = 102.7123 mWb)
+
+[2] Hız kestirim hatası ω̂m − ω [rad/s] (tick örnekleri)
+  hizalama 1 (−90°)            0.000–0.150 s: ortalama  -5.2859  min -34.7747  maks   2.4713   |θ̂ hata| maks 179.924°  ortalama  19.523°
+  hizalama 2 (0°)              0.150–0.300 s: ortalama  -0.5680  min  -3.8540  maks   1.0282   |θ̂ hata| maks  35.161°  ortalama  18.274°
+  I/f (rampa 0 → 300 rpm)      0.300–0.500 s: ortalama  -0.3365  min  -0.6912  maks   0.1312   |θ̂ hata| maks  15.525°  ortalama   6.529°
+  kapalı çevrim hız rampası    0.600–1.300 s: ortalama   0.0032  min   0.0024  maks   0.0105   |θ̂ hata| maks   0.670°  ortalama  -0.581°
+  rampa sonu + yük             1.300–1.750 s: ortalama   0.0055  min  -0.6277  maks   0.4822   |θ̂ hata| maks   2.742°  ortalama  -0.017°
+  kararlı hal                  1.750–1.950 s: ortalama  -0.0000  min  -0.0008  maks   0.0006   |θ̂ hata| maks   0.001°  ortalama   0.001°
+  hız rampasında beklenen PLL gecikmesi α_e/Ki = 0.0099 rad = 0.570° (ölçülen ortalama -0.581°)
+
+[3] Devir teslim (I/f → θ̂), tick 15000 @ 500.0000 ms
+  Δ = θ_f − θ̂ = -86.190°  (θ_f: I/f açısı; akım θ_f'nin q ekseninde → θ̂ ekseninde id_h = 2.993 A, iq_h = 0.199 A; yük açısı 3.81°)
+  o tick'te θ̂ hatası -0.015°, θ_obs hatası -0.009°, ω̂m − ω = -0.1142 rad/s
+  komut v_αβ adımı: devir teslim tick'inde 0.195 V; önceki 50 ms'de tick başına maks 0.081 V, ortalama 0.072 V; sonraki tick 0.064 V
+  akım izleme hatası |i_ref − i_ölçülen|: önceki 50 ms maks 6.85 mA, sonraki 100 ms maks 12.68 mA
+  faz akımı genliği |i_s| (ham): önceki 50 ms 2.985–3.017 A, sonraki 100 ms maks 3.007 A (I/f genliği 3.0 A); tepe sapma +7.2 mA
+  gerçek iq, devir teslim ±2 ms: adım başına maks değişim 14.08 mA; iq 0.193 A → 0.216 A (+1 ms)
+  Te (ham) önceki 50 ms -0.076–0.394 N·m, sonraki 100 ms 0.096–0.294 N·m
+  ω − ω_ref: önceki 50 ms (I/f salınımı) -2.839 … +3.118 rad/s; sonraki 200 ms -3.534 … -0.086 rad/s
+  hız düşümü (referansa göre) -3.534 rad/s (-33.75 rpm) @ 518.2 ms; aşım -0.086 rad/s (-0.82 rpm) @ 700.0 ms
+  |ω − ω_ref| < 0.5 rad/s kalıcı: 625.5 ms'den itibaren
+
+[4] Gözlemci/PLL yakınsaması (t = 0'dan; rotor θe(0) = 143°, gözlemcinin tahmini 0°)
+  başlangıç hatası (1. tick; 0. tick'te motorun θe çıkışı henüz 0) θ_obs -143.2°, θ̂ -143.2°
+  hizalama 1 sonu: θ_obs hatası   34.33°, θ̂ hatası   35.00°, ω   0.61 rad/s  (durağanken akı açısı gözlenemez)
+  hizalama 2 sonu: θ_obs hatası   15.26°, θ̂ hatası   15.61°, ω  -1.22 rad/s  (durağanken akı açısı gözlenemez)
+  devir teslimden hemen önce: θ_obs hatası   -0.01°, θ̂ hatası    0.07°, ω  28.40 rad/s
+  |hata| < 10.0° kalıcı: θ_obs   371.7 ms (o an   134 rpm)   θ̂   368.1 ms (o an   131 rpm)
+  |hata| <  5.0° kalıcı: θ_obs   406.5 ms (o an   132 rpm)   θ̂   406.0 ms (o an   131 rpm)
+  |hata| <  2.0° kalıcı: θ_obs   440.1 ms (o an   219 rpm)   θ̂  1402.9 ms (o an  1283 rpm)
+  |hata| <  1.0° kalıcı: θ_obs   451.9 ms (o an   254 rpm)   θ̂  1456.3 ms (o an  1369 rpm)
+  yük gelmeden önce (t < 1.35 s) |θ̂ hata| < 2.0° kalıcı:   429.3 ms (o an   182 rpm); yük geçişinde maks 2.74°
+  yük gelmeden önce (t < 1.35 s) |θ̂ hata| < 1.0° kalıcı:   437.7 ms (o an   211 rpm); yük geçişinde maks 2.74°
+  devir teslimden sonra |θ̂ hata| maks 2.742°, |θ_obs hata| maks 0.191°
+
+[5] Hız çevrimi (gerçek ω, ω̂ ile kapalı)
+  rampa sonu aşımı: 158.930 rad/s @ 1.3335 s (+1.18 %)
+  yük düşümü: 133.716 rad/s @ 1.4094 s (-23.363 rad/s, -223.1 rpm)
+  ±0.5 rad/s bandına dönüş: 1.6115 s
+  kararlı hal penceresinde ω − ω_ref: ortalama -0.0044 rad/s, min -0.0205, maks -0.0001 rad/s
+
+[6] Gerilim vektörü sınırı ve gözlemci kayıp izleyicisi
+  hizalama      : sınırda geçen tick oranı  0.067 %  (6 tick)
+  I/f           : sınırda geçen tick oranı  0.000 %  (0 tick)
+  kapalı çevrim : sınırda geçen tick oranı  0.000 %  (0 tick)
+  kapalı çevrim: |η̂|/ψa_ref 0.9962 … 1.0068 (eşik 0.5–1.5), |ε| maks 0.0453 (eşik 0.5), bayrak hiç kalkmadı
+
+kaydedildi: foc_enkodersiz_{aci,hiz,dq_akim,tork_hiz,genel}.png -> /home/eray/Desktop/projeler/HCA/mcu_firmware/hca1001-stm32g474re-3faz/hover_simulations/FOC_enkodersiz

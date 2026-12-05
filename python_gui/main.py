@@ -2,10 +2,11 @@
 
 Connects to the STM32G474RE over the ST-LINK's virtual COM port (LPUART1,
 8,000,000 baud, see Core/Src/main.c) -- a single USB cable, no external
-UART adapter needed. Streams the three phase currents (Ia, Ib, Ic) at the
-full 40 kHz sample rate, plots them live, shows the drive's STATUS frame,
-and sends motor commands (start / stop / E-STOP / speed / ramp / recal /
-clear fault). Captured data can be saved as CSV and the plots as PNG. Each
+UART adapter needed. Streams the three phase currents (Ia, Ib, Ic) and,
+with protocol V4 firmware, the FOC signals id, iq and theta at the full
+~30 kHz sample rate, plots them live, shows the drive's STATUS frame, and
+sends motor commands (start / stop / E-STOP / speed / ramp / recal / clear
+fault) plus the V4 FOC settings (angle source, HCA on/off). Captured data can be saved as CSV and the plots as PNG. Each
 signal has its own button to open a live FFT window.
 
 Run:
@@ -49,11 +50,26 @@ from protocol import (
     CMD_CLEAR_FAULT,
     CMD_MOTOR_START,
     CMD_RECAL,
+    ANGLE_ENCODER,
+    ANGLE_ENCODERLESS,
+    ANGLE_SOURCE_NAMES,
+    CMD_SET_ANGLE_SOURCE,
+    CMD_SET_HCA,
     CMD_SET_RAMP,
     CMD_SET_SPEED,
-    CURRENT_LSB_A,
+    CONTROL_FOC,
+    CONTROL_TYPE_NAMES,
     FAULT_CLOCK,
     FAULT_LINK_LOST,
+    FAULT_OBSERVER_LOST,
+    FOC_SIGNALS,
+    HCA_OFF,
+    PHASE_SIGNALS,
+    SIGNAL_CSV_NAMES,
+    SIGNAL_SCALE,
+    SIGNAL_UNITS,
+    VERSION_LAYOUT,
+    LAYOUT_V4,
     IDENT_STRING,
     MOTOR_ALIGN,
     MOTOR_FAULT,
@@ -66,9 +82,14 @@ from protocol import (
     SIGNAL_NAMES,
     IdentFrame,
     StatusFrame,
+    angle_source_name,
     cmd_name,
+    foc_phase_name,
+    hca_state_name,
+    control_type_name,
     decode_fault_flags,
     ident_version,
+    LEGACY_RATE_VERSIONS,
     motor_state_name,
 )
 from sample_store import (
@@ -99,8 +120,10 @@ STATUS_STALE_S = 1.0
 HEARTBEAT_STALE_S = 1.0         # no heartbeat ACK for this long -> red (device watchdog is 1 s)
 PING_TIMEOUT_MS = 1000
 STREAM_BUTTON_HOLDOFF_S = 1.0   # don't let STATUS.stream_on fight a fresh click
+FOC_SYNC_HOLDOFF_S = 0.5        # after a FOC command's ACK, before STATUS may re-sync the widgets
+MSG_ENCODER_NOT_IMPLEMENTED = "Enkoderli mod henüz firmware'de yok"
 
-# GUI redraw cadence. Deliberately decoupled from the 5000 frames/s data
+# GUI redraw cadence. Deliberately decoupled from the ~3750 frames/s data
 # rate: the worker thread just buffers parsed frames (see
 # serial_worker.drain_stream), and this timer pulls+redraws on its own
 # schedule. If a redraw ever takes longer than this interval, the next pull
@@ -127,9 +150,10 @@ def _set_style_name(label: QLabel, name: str):
 class SignalRow(QWidget):
     """One monitored signal: checkbox, live plot, FFT button."""
 
-    def __init__(self, name: str, label: str, open_fft_cb, parent=None):
+    def __init__(self, name: str, label: str, open_fft_cb, unit: str = "A", parent=None):
         super().__init__(parent)
         self._name = name
+        self.unit = unit
 
         outer = QHBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
@@ -171,6 +195,7 @@ class SignalRow(QWidget):
         self.plot = pg.PlotWidget()
         self.plot.showGrid(x=True, y=True, alpha=0.3)
         self.plot.setLabel("left", label)
+        self.plot.getAxis("left").enableAutoSIPrefix(False)   # no "(x0.001)" on small id/iq
         self.plot.setLabel("bottom", "Time", units="s")
         self.curve = self.plot.plot(pen=pg.mkPen("#00d0ff", width=1.2))
 
@@ -188,7 +213,8 @@ class SignalRow(QWidget):
         return max(2, int(round(self.window_spin.value() * SAMPLE_RATE_HZ)))
 
     def set_stats(self, mean: float, rms: float, peak_to_peak: float):
-        self.stats_label.setText(f"Mean: {mean:.4g} A   RMS: {rms:.4g} A   Pk-Pk: {peak_to_peak:.4g} A")
+        u = self.unit
+        self.stats_label.setText(f"Mean: {mean:.4g} {u}   RMS: {rms:.4g} {u}   Pk-Pk: {peak_to_peak:.4g} {u}")
 
     def set_trigger_marker(self, x: float | None):
         if x is None:
@@ -219,6 +245,11 @@ class MainWindow(QMainWindow):
         self._connect_time = 0.0
         self._stream_click_time = 0.0
         self._dropped_baseline = 0
+        self._device_version: str | None = None    # "V1".."V4" once identified
+        self._last_ident: str | None = None
+        # FOC widgets: cmd -> requested param while a SET_* is awaiting its ACK
+        self._foc_pending: dict = {}
+        self._foc_result_time = 0.0
 
         self._build_ui()
         self._refresh_ports()
@@ -277,7 +308,10 @@ class MainWindow(QMainWindow):
 
         # --- motor control | device status | command log ---
         middle = QHBoxLayout()
-        middle.addWidget(self._build_control_box())
+        left = QVBoxLayout()
+        left.addWidget(self._build_control_box())
+        left.addWidget(self._build_foc_box())
+        middle.addLayout(left)
         middle.addWidget(self._build_status_box(), stretch=1)
         middle.addWidget(self._build_log_box(), stretch=1)
         root.addLayout(middle)
@@ -293,6 +327,7 @@ class MainWindow(QMainWindow):
         self.trigger_source = QComboBox()
         for name in SIGNAL_NAMES:
             self.trigger_source.addItem(SIGNAL_LABELS[name], name)
+        self.trigger_source.currentIndexChanged.connect(self._on_trigger_source_changed)
         trig_layout.addWidget(self.trigger_source)
 
         trig_layout.addWidget(QLabel("Edge:"))
@@ -318,12 +353,17 @@ class MainWindow(QMainWindow):
 
         # --- signal rows ---
         self.rows = {}
-        signals_box = QGroupBox("Phase Currents (40 kHz)")
-        signals_layout = QVBoxLayout(signals_box)
-        for name in SIGNAL_NAMES:
-            row = SignalRow(name, SIGNAL_LABELS[name], self._open_fft_window)
-            self.rows[name] = row
-            signals_layout.addWidget(row, stretch=1)
+        signals_box = QGroupBox(f"Signals ({SAMPLE_RATE_HZ / 1000:.0f} kHz)  -  "
+                                "left: phase currents, right: FOC id / iq / θ")
+        signals_layout = QGridLayout(signals_box)
+        self._signals_layout = signals_layout
+        for col, group in enumerate((PHASE_SIGNALS, FOC_SIGNALS)):
+            for r, name in enumerate(group):
+                row = SignalRow(name, SIGNAL_LABELS[name], self._open_fft_window, unit=SIGNAL_UNITS[name])
+                self.rows[name] = row
+                signals_layout.addWidget(row, r, col)
+            signals_layout.setColumnStretch(col, 1)
+        self._foc_rows_enabled = True
         root.addWidget(signals_box, stretch=1)
 
         # --- export bar ---
@@ -425,7 +465,10 @@ class MainWindow(QMainWindow):
             ("vamp", "V amp"), ("isr", "ISR time / max"),
             ("offsets", "Offsets Ia/Ib/Ic/Vref"), ("dropped", "Dropped frames"),
             ("timestamp", "Device time"), ("heartbeat", "Heartbeat"),
-            ("ident", "Device"),
+            ("ident", "Device"), ("control", "Control mode"),
+            ("angle", "Angle source"), ("hca", "HCA"),
+            ("focphase", "FOC phase"), ("speedest", "Speed est"),
+            ("idq", "id / iq"),
         ]
         for i, (key, title) in enumerate(fields):
             r, c = divmod(i, 2)
@@ -453,6 +496,163 @@ class MainWindow(QMainWindow):
         for w in (self.ping_btn, self.stream_btn, self.apply_btn, self.start_btn,
                   self.stop_btn, self.recal_btn, self.clear_fault_btn, self.estop_btn):
             w.setEnabled(on)
+        self._update_foc_enabled()
+
+    # ----------------------------------------------------------------- FOC
+    def _build_foc_box(self):
+        self.foc_box = QGroupBox("FOC")
+        grid = QGridLayout(self.foc_box)
+
+        grid.addWidget(QLabel("Angle:"), 0, 0)
+        self.angle_combo = QComboBox()
+        for value in (ANGLE_ENCODERLESS, ANGLE_ENCODER):
+            self.angle_combo.addItem(ANGLE_SOURCE_NAMES[value], value)
+        self.angle_combo.setToolTip("SET_ANGLE_SOURCE - firmware accepts it only while the motor is "
+                                    "STOPPED or FAULT. Encoder mode is not implemented in firmware yet.")
+        # `activated` fires only on user interaction, so syncing the combo
+        # from STATUS (setCurrentIndex) never re-sends the command.
+        self.angle_combo.activated.connect(self._on_angle_source_selected)
+        grid.addWidget(self.angle_combo, 0, 1)
+
+        self.hca_btn = QPushButton("HCA: OFF")
+        self.hca_btn.setCheckable(True)
+        self.hca_btn.setToolTip("SET_HCA on/off")
+        self.hca_btn.clicked.connect(self._on_hca_clicked)
+        grid.addWidget(self.hca_btn, 0, 2)
+
+        self.foc_msg = QLabel("")
+        self.foc_msg.setObjectName("statusLabelError")
+        self.foc_msg.setWordWrap(True)
+        grid.addWidget(self.foc_msg, 1, 0, 1, 3)
+        grid.setColumnStretch(1, 1)
+        self.foc_box.setEnabled(False)
+        return self.foc_box
+
+    def _foc_available(self) -> bool:
+        s = self._last_status
+        return (self.worker is not None and self._device_version is not None
+                and VERSION_LAYOUT[self._device_version] == LAYOUT_V4
+                and s is not None and s.is_v4 and s.control_type == CONTROL_FOC)
+
+    def _update_foc_enabled(self):
+        if not hasattr(self, "foc_box"):
+            return
+        on = self._foc_available()
+        self.foc_box.setEnabled(on)
+        if self.worker is None:
+            tip = "Not connected"
+        elif self._device_version is None or VERSION_LAYOUT.get(self._device_version) != LAYOUT_V4:
+            tip = "Needs V4 firmware"
+        elif self._last_status is not None and self._last_status.control_type != CONTROL_FOC:
+            tip = "Open-loop (V/f) firmware: FOC controls disabled"
+        else:
+            tip = ""
+        self.foc_box.setToolTip(tip)
+
+    def _set_foc_rows_enabled(self, on: bool):
+        self._foc_rows_enabled = on
+        for name in FOC_SIGNALS:
+            self.rows[name].setVisible(on)
+        # hidden right column -> phase currents take the full width
+        self._signals_layout.setColumnStretch(1, 1 if on else 0)
+        if not on:
+            self._reset_foc_widgets()
+
+    def _reset_foc_widgets(self):
+        self.angle_combo.setCurrentIndex(self.angle_combo.findData(ANGLE_ENCODERLESS))
+        self._set_hca_button(False)
+        self.foc_msg.setText("")
+
+    def _set_hca_button(self, on: bool):
+        self.hca_btn.setChecked(on)
+        self.hca_btn.setText("HCA: ON" if on else "HCA: OFF")
+
+    def _on_angle_source_selected(self, index: int):
+        if self.worker is None:
+            return
+        value = self.angle_combo.itemData(index)
+        self.foc_msg.setText("")
+        self._foc_pending[CMD_SET_ANGLE_SOURCE] = value
+        self._send_logged(f"SET_ANGLE_SOURCE {value} ({angle_source_name(value)})",
+                          self.worker.send_command, CMD_SET_ANGLE_SOURCE, float(value))
+
+    def _on_hca_clicked(self, checked: bool):
+        if self.worker is None:
+            return
+        self._set_hca_button(checked)
+        self.foc_msg.setText("")
+        self._foc_pending[CMD_SET_HCA] = int(checked)
+        self._send_logged(f"SET_HCA {int(checked)}", self.worker.send_command, CMD_SET_HCA,
+                          1.0 if checked else 0.0)
+
+    def _revert_foc_widget(self, cmd):
+        s = self._last_status
+        if cmd == CMD_SET_ANGLE_SOURCE:
+            value = s.angle_source if (s is not None and s.is_v4) else ANGLE_ENCODERLESS
+            idx = self.angle_combo.findData(value)
+            if idx >= 0:
+                self.angle_combo.setCurrentIndex(idx)
+        elif cmd == CMD_SET_HCA:
+            self._set_hca_button(bool(s is not None and s.is_v4 and s.hca_state != HCA_OFF))
+
+    def _on_foc_result(self, r: CommandResult):
+        self._foc_pending.pop(r.cmd, None)
+        self._foc_result_time = time.monotonic()
+        if r.outcome == "OK":
+            return
+        # Any non-OK outcome (REJECTED / BAD_FRAME / TIMEOUT / CANCELLED):
+        # show the device's actual setting again.
+        self._revert_foc_widget(r.cmd)
+        s = self._last_status
+        stopped = s is not None and s.motor_state in (MOTOR_STOPPED, MOTOR_FAULT)
+        if r.cmd == CMD_SET_ANGLE_SOURCE:
+            if r.outcome == "REJECTED" and r.param == float(ANGLE_ENCODER) and stopped:
+                msg = MSG_ENCODER_NOT_IMPLEMENTED
+            elif r.outcome == "REJECTED" and not stopped:
+                msg = "Açı kaynağı yalnızca motor dururken (STOPPED / FAULT) değiştirilebilir"
+            else:
+                msg = f"SET_ANGLE_SOURCE {r.outcome}"
+        else:
+            msg = f"SET_HCA {r.outcome}"
+        self.foc_msg.setText(msg)
+        self.statusBar().showMessage(f"{msg} - selector reverted to the device's setting.")
+        self._log(f"!! {msg} (reverted to device setting)")
+
+    def _update_foc_status(self, s: StatusFrame):
+        v = self._status_values
+        if not s.is_v4:
+            na = f"n/a ({self._device_version or 'legacy'} firmware)"
+            for key in ("angle", "hca", "focphase", "speedest", "idq"):
+                v[key].setText(na)
+        else:
+            v["angle"].setText(angle_source_name(s.angle_source))
+            v["hca"].setText(hca_state_name(s.hca_state))
+            v["focphase"].setText(foc_phase_name(s.foc_phase))
+            v["speedest"].setText(f"{s.speed_est_rpm:.1f} rpm")
+            v["idq"].setText(f"{s.id_A:+.3f} / {s.iq_A:+.3f} A")
+            # Keep the widgets in step with the device, except while one of
+            # our own SET_* commands is in flight (or just answered).
+            if time.monotonic() - self._foc_result_time > FOC_SYNC_HOLDOFF_S:
+                if CMD_SET_ANGLE_SOURCE not in self._foc_pending:
+                    idx = self.angle_combo.findData(s.angle_source)
+                    if idx >= 0 and idx != self.angle_combo.currentIndex():
+                        self.angle_combo.setCurrentIndex(idx)
+                if CMD_SET_HCA not in self._foc_pending:
+                    on = s.hca_state != HCA_OFF
+                    if on != self.hca_btn.isChecked():
+                        self._set_hca_button(on)
+        self._update_foc_enabled()
+
+    def _on_trigger_source_changed(self):
+        name = self.trigger_source.currentData()
+        if SIGNAL_UNITS[name] == "deg":
+            self.trigger_level.setRange(-180.0, 180.0)
+            self.trigger_level.setSuffix(" deg")
+            self.trigger_level.setSingleStep(10.0)
+        else:
+            self.trigger_level.setRange(-32.768, 32.767)
+            self.trigger_level.setSuffix(" A")
+            self.trigger_level.setSingleStep(0.1)
 
     def _log(self, text: str):
         stamp = time.strftime("%H:%M:%S") + f".{int(time.time() * 1000) % 1000:03d}"
@@ -521,7 +721,9 @@ class MainWindow(QMainWindow):
         self._last_status = None
         self._last_status_time = None
         self._last_fault_flags = 0
-        self._status_values["ident"].setText("-")
+        self._device_version = None
+        self._last_ident = None
+        self._status_values["ident"].setText("identifying...")
         _set_style_name(self._status_values["ident"], "statsLabel")
         self.worker.start()
         self.connect_btn.setEnabled(False)
@@ -543,10 +745,8 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(f"Connected to {port_name}.")
         self._log(f"connected to {port_name}")
         self._connect_time = time.monotonic()
-        # Identify the firmware version right away (shown under Device).
-        self._ping_pending = True
-        self._send_logged("PING (auto, on connect)", self.worker.ping)
-        self._ping_timer.start(PING_TIMEOUT_MS)
+        # The worker identifies the firmware by itself (internal PING on
+        # connect, retried while no STATUS decodes); see _on_ident.
         self._gui_update_timer.start(GUI_UPDATE_INTERVAL_MS)
 
     def _on_disconnected(self):
@@ -562,6 +762,9 @@ class MainWindow(QMainWindow):
             self._status_values[key].setText("disconnected")
             _set_style_name(self._status_values[key], "statsLabel")
         self.worker = None
+        self._foc_pending.clear()
+        self._reset_foc_widgets()
+        self._update_foc_enabled()
 
     def _on_error(self, message):
         self.status_label.setText("Error")
@@ -580,19 +783,34 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Pinging device...")
 
     def _on_ident(self, ident: str):
-        self._log(f"<- IDENT '{ident}'")
+        # The worker's automatic identification PINGs are not logged; only
+        # log an IDENT the user asked for, or one that changed.
+        if self._ping_pending or ident != self._last_ident:
+            self._log(f"<- IDENT '{ident}'")
+        self._last_ident = ident
         version = ident_version(ident)
         label = self._status_values["ident"]
+        self._device_version = version
+        self._set_foc_rows_enabled(version is not None and VERSION_LAYOUT[version] == LAYOUT_V4)
+        self._update_foc_enabled()
         if version is not None:
             msg = f"Device identified: {ident} (protocol {version})"
             if version == "V1":
                 msg += " - V1 firmware has no heartbeat / link watchdog"
+            if version in LEGACY_RATE_VERSIONS:
+                msg += (f" - WARNING: {version} firmware streams at "
+                        f"{LEGACY_RATE_VERSIONS[version] / 1000:.0f} kHz, this GUI assumes "
+                        f"{SAMPLE_RATE_HZ / 1000:.0f} kHz: time axis and FFT will be wrong")
             label.setText(f"{ident} ({version})")
             _set_style_name(label, "statusLabelOk" if ident == IDENT_STRING else "statusLabelWarn")
+            if VERSION_LAYOUT[version] != LAYOUT_V4:
+                msg += f" - legacy firmware: no id/iq/θ stream and no FOC controls (flash V4 for those)"
         else:
-            msg = f"Unexpected device ident '{ident}' (expected {IDENT_STRING}) - wrong firmware?"
-            label.setText(f"'{ident}' (unsupported)")
+            msg = (f"Unsupported firmware version: device ident '{ident}', this GUI needs "
+                   f"{IDENT_STRING} (or V1-V3). STATUS/STREAM cannot be decoded - flash V4.")
+            label.setText(f"'{ident}' (unsupported - flash V4)")
             _set_style_name(label, "statusLabelError")
+            self._log(f"ERROR: {msg}")
         if self._ping_pending:
             self._ping_pending = False
             self._ping_timer.stop()
@@ -665,6 +883,8 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(text.replace("<- ", "ACK ", 1))
         if r.cmd == CMD_MOTOR_START and r.outcome == "CANCELLED":
             self.statusBar().showMessage("MOTOR_START cancelled: a set-point was not accepted, or stop was pressed.")
+        if r.cmd in (CMD_SET_ANGLE_SOURCE, CMD_SET_HCA) and not r.unsolicited:
+            self._on_foc_result(r)
 
     # -------------------------------------------------------------- Status
     def _on_status(self, s: StatusFrame):
@@ -687,6 +907,10 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage(
                     "Link lost: the device stopped the motor because no heartbeat arrived for 1 s."
                 )
+            elif new_bits & FAULT_OBSERVER_LOST:
+                self.statusBar().showMessage(
+                    "Observer lost: the sensorless angle estimate became invalid and the motor was stopped."
+                )
         self._last_fault_flags = s.fault_flags
         _set_style_name(v["faults"], "statusLabelError" if s.fault_flags else "statsLabel")
         v["speed"].setText(f"{s.speed_ref_rpm:.1f} / {s.speed_applied_rpm:.1f} rpm")
@@ -695,7 +919,10 @@ class MainWindow(QMainWindow):
         v["isr"].setText(f"{s.isr_time_us:.2f} / {s.isr_time_max_us:.2f} us")
         v["offsets"].setText(" / ".join(f"{o:.1f}" for o in s.offsets))
         v["stream"].setText("ON" if s.stream_on else "off")
+        v["control"].setText(control_type_name(s.control_type))
+        _set_style_name(v["control"], "statsLabel" if s.control_type in CONTROL_TYPE_NAMES else "statusLabelWarn")
         v["timestamp"].setText(f"{s.timestamp_ms / 1000:.1f} s")
+        self._update_foc_status(s)
 
         # Keep the stream button in step with the device (e.g. after a
         # firmware reset), but don't override a click that's still in flight.
@@ -772,7 +999,7 @@ class MainWindow(QMainWindow):
             if self.session.full and not self._session_cap_reported:
                 self._session_cap_reported = True
                 self.statusBar().showMessage(
-                    f"Session buffer full ({SESSION_CAP_SECONDS // 60} min at 40 kHz) - "
+                    f"Session buffer full ({SESSION_CAP_SECONDS // 60} min at {SAMPLE_RATE_HZ / 1000:.0f} kHz) - "
                     "save, then Clear Capture to continue capturing."
                 )
         self._redraw()
@@ -794,7 +1021,7 @@ class MainWindow(QMainWindow):
         trig_idx = None
         if trig_on:
             col = SIGNAL_NAMES.index(self.trigger_source.currentData())
-            level_raw = self.trigger_level.value() / CURRENT_LSB_A
+            level_raw = self.trigger_level.value() / SIGNAL_SCALE[SIGNAL_NAMES[col]]
             trig_idx = self._find_trigger_index(
                 snap[:, col], self.trigger_edge.currentText(), level_raw, max_window
             )
@@ -802,14 +1029,17 @@ class MainWindow(QMainWindow):
         else:
             self.trigger_status_label.setText("")
 
-        for col, (name, row) in enumerate(self.rows.items()):
+        for name, row in self.rows.items():
+            if name in FOC_SIGNALS and not self._foc_rows_enabled:
+                continue
+            col = SIGNAL_NAMES.index(name)
             n = min(n_snap, row.window_samples())
             if trig_idx is not None:
                 start = trig_idx
                 end = min(trig_idx + n, n_snap)
             else:
                 start, end = n_snap - n, n_snap
-            y = snap[start:end, col].astype(np.float64) * CURRENT_LSB_A
+            y = snap[start:end, col].astype(np.float64) * SIGNAL_SCALE[name]
             idx = np.arange(start, end, dtype=np.float64)
             if trig_idx is not None:
                 t = (idx - trig_idx) / SAMPLE_RATE_HZ
@@ -851,18 +1081,19 @@ class MainWindow(QMainWindow):
         if len(self.live) == 0:
             return None
         col = SIGNAL_NAMES.index(name)
-        return self.live.last(n)[:, col].astype(np.float64) * CURRENT_LSB_A
+        return self.live.last(n)[:, col].astype(np.float64) * SIGNAL_SCALE[name]
 
     # ---------------------------------------------------------------- FFT
     def _open_fft_window(self, name, label):
-        win = FFTWindow(name, label, self._get_live_buffer, parent=self)
+        win = FFTWindow(name, label, self._get_live_buffer, parent=self, unit=SIGNAL_UNITS[name])
         win.destroyed.connect(lambda: self._fft_windows.remove(win) if win in self._fft_windows else None)
         self._fft_windows.append(win)
         win.show()
 
     # ------------------------------------------------------------- Export
     def _selected_signals(self):
-        return [name for name, row in self.rows.items() if row.checkbox.isChecked()]
+        return [name for name, row in self.rows.items()
+                if row.checkbox.isChecked() and (self._foc_rows_enabled or name not in FOC_SIGNALS)]
 
     def _clear_capture(self):
         if self._csv_worker is not None:
@@ -901,13 +1132,14 @@ class MainWindow(QMainWindow):
         # thread can read them without a copy.
         seq, samples = self.session.snapshot()
         columns = [SIGNAL_NAMES.index(n) for n in selected]
-        header = [f"{n.capitalize()}_A" for n in selected]
+        header = [SIGNAL_CSV_NAMES[n] for n in selected]
+        scales = [SIGNAL_SCALE[n] for n in selected]
 
         self.save_csv_btn.setEnabled(False)
         self.clear_btn.setEnabled(False)
         self.statusBar().showMessage(f"Saving {len(samples):,} rows to {path} ...")
 
-        self._csv_worker = CsvExportWorker(path, seq, samples, columns, header)
+        self._csv_worker = CsvExportWorker(path, seq, samples, columns, header, scales=scales)
         self._csv_worker.finished_ok.connect(self._on_csv_saved)
         self._csv_worker.failed.connect(self._on_csv_failed)
         self._csv_worker.progress.connect(

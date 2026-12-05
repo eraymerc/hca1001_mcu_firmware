@@ -1,0 +1,362 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  vf_drive.hvr — our IGBT inverter + firmware V/f (CONTROL_TYPE_OPENLOOP).
+//  Modules shared by the decks in ../ (openloop_fw*.hvr). Not a deck: it has
+//  no main and no directives. See ../openloop_fw.hvr and ../README.md.
+//
+//  Mirrors Core/Src/main.c (hca1001-stm32g474re-3faz), read-only:
+//    motor_step()               → FirmwareVf: ALIGN → RAMP → RUN state machine
+//    ramp_step()                → FirmwareVf: anchor + rate·ticks·CONTROL_DT, snap
+//    Execute_OpenLoop_Control() → FirmwareVf: two-step align, θ integration, V/f
+//    svpwm_write()              → FirmwareVf: Park⁻¹, Clarke⁻¹, min-max, ·M/(VDC/2)
+//    leg_compare()              → FirmwareVf: clamp ±1, CCR = (uint32)(ARR/2·(1+m))
+//    TIM8 CCR preload           → FirmwareVf: the compare computed in tick k is
+//                                 output in tick k+1 (shadow register → UEV)
+//    TIM8 up/down counter       → Spwm3 (plain comparator, carrier −1 at t = 0)
+//    BDTR DeadTime = 149, CKD/2 → DeadTime<2u> on each leg (2.00 µs)
+// ─────────────────────────────────────────────────────────────────────────────
+
+from <math> import sin, cos, fabs, floor, lround;
+from <electromechanical> import IPMSM;
+from <power/inverter/switched> import SwitchedThreePhaseBridge;
+from <power/modulation/pwm> import Spwm3;
+from <power/modulation/deadtime> import DeadTime;
+
+// ═══════════════════════════════════════════════════════════════
+//  FIRMWARE V/f  (clocked on `mcu`, 30 kHz = TIM8 update at peak and valley)
+// ═══════════════════════════════════════════════════════════════
+//
+//  Firmware constants (main.c #defines):
+//    POLE_PAIRS 4, K_VF 0.0955 V/(rad/s), V_BOOST 0.5 V, V_MAX 300 V,
+//    V_ALIGN 10 V, THETA_ALIGN1 −π/2, VDC 310 V, MODULATION_INDEX 1.0,
+//    ARR_VAL 5666, CONTROL_DT = 1/CONTROL_RATE.
+//  Timing constants that the deck compresses (firmware: T_ALIGN1_S 0.5 s,
+//  T_ALIGN2_S 1.5 s, ramp from the GUI, default 20 rpm/s) are parameters.
+//
+//  Everything is counted in ticks, as the firmware does; `time` is not used.
+
+digital module FirmwareVf<double t_align1, double t_align2,
+                          double speed_ref_rpm, double ramp_rpm_s,
+                          double ctrl_dt,
+                          double pole_pairs, double k_vf, double v_boost, double v_max,
+                          double v_align, double vdc, double mod_index, double arr_val>
+    (output double m_a, output double m_b, output double m_c,
+     output double theta_cmd, output double theta_unw,
+     output double vd_cmd, output double vq_cmd, output double v_amp,
+     output double speed_applied, output double motor_st)[]
+{
+    double two_pi = 6.2831853071795865;
+    double rpm_to_rad_s = 0.10471975512;
+
+    // ── firmware state ──
+    state int st = 1;                 // 1 = ALIGN, 2 = RAMP, 3 = RUN (MOTOR_START → ALIGN at t = 0)
+    state double state_time_s = 0;    // motor_step: state_time_s += CONTROL_DT
+    state int ol_align_ticks = 0;     // Execute_OpenLoop_Control
+    state double ol_ctrl_theta = 0;   // integrated electrical angle, [0, 2π)
+    state double speed_applied_rpm = 0;
+    state int ramp_reanchor = 0;
+    state double ramp_anchor_rpm = 0;
+    state int ramp_ticks = 0;
+    // ── TIM8 CCR shadow registers (preload): value written in the previous tick ──
+    state double m_a_pend = 0;
+    state double m_b_pend = 0;
+    state double m_c_pend = 0;
+    // ── monitoring only ──
+    state double theta_acc = 0;       // unwrapped θ for the load-angle monitor
+
+    // T_ALIGN1_TICKS = (uint32)(T_ALIGN1_S·CONTROL_RATE + 0.5)
+    int align1_ticks = lround(t_align1 / ctrl_dt);
+    double t_align = t_align1 + t_align2;
+
+    // TIM8 loads the shadow CCRs at this update event
+    m_a = m_a_pend;
+    m_b = m_b_pend;
+    m_c = m_c_pend;
+
+    // ── motor_step(): state machine, state at the START of the tick ──
+    int st0 = st;
+    double spd = 0.0;
+    if (st0 == 1) {
+        state_time_s = state_time_s + ctrl_dt;
+        if (state_time_s >= t_align) {
+            // this tick still aligns (controller gets st = ALIGN)
+            speed_applied_rpm = 0.0;
+            ramp_reanchor = 1;
+            st = 2;
+            if (speed_ref_rpm == 0.0) { st = 3; }
+        }
+    } else {
+        // ── ramp_step(target) ──
+        double target = speed_ref_rpm;
+        double s_ = speed_applied_rpm;
+        if (ramp_reanchor == 1) {      // (target/rate never change in this deck)
+            ramp_reanchor = 0;
+            ramp_anchor_rpm = s_;
+            ramp_ticks = 0;
+        }
+        if (s_ != target) {
+            ramp_ticks = ramp_ticks + 1;
+            double delta = ramp_rpm_s * (ramp_ticks * ctrl_dt);
+            if (target > ramp_anchor_rpm) {
+                s_ = ramp_anchor_rpm + delta;
+                if (s_ > target) { s_ = target; }
+            } else {
+                s_ = ramp_anchor_rpm - delta;
+                if (s_ < target) { s_ = target; }
+            }
+        }
+        speed_applied_rpm = s_;
+        spd = s_;
+        st = 2;
+        if (spd == target) { st = 3; }
+    }
+
+    // ── Execute_OpenLoop_Control() ──
+    double vd = 0.0;
+    double vq = 0.0;
+    double va_ = 0.0;
+    double th = 0.0;
+    if (st0 == 1) {
+        ol_ctrl_theta = 0.0;            // ramp starts from θ = 0 after ALIGN
+        th = 0.0;
+        if (ol_align_ticks < align1_ticks) { th = 0.0 - two_pi / 4.0; }   // step 1: −90°
+        ol_align_ticks = ol_align_ticks + 1;
+        vd = v_align;
+        vq = 0.0;
+        va_ = v_align;
+        theta_acc = th;
+    } else {
+        double omega_ref = spd * rpm_to_rad_s;
+        double omega_e_ref = pole_pairs * omega_ref;
+        ol_ctrl_theta = ol_ctrl_theta + omega_e_ref * ctrl_dt;
+        theta_acc = theta_acc + omega_e_ref * ctrl_dt;
+        if (ol_ctrl_theta >= two_pi) { ol_ctrl_theta = ol_ctrl_theta - two_pi; }
+        else {
+            if (ol_ctrl_theta < 0.0) { ol_ctrl_theta = ol_ctrl_theta + two_pi; }
+        }
+        va_ = k_vf * fabs(omega_e_ref) + v_boost;
+        if (va_ > v_max) { va_ = v_max; }
+        vd = 0.0;
+        vq = va_;
+        th = ol_ctrl_theta;
+    }
+
+    // ── svpwm_write(Vd, Vq, θ) ──
+    double c = cos(th);
+    double s = sin(th);
+    double v_alpha = vd * c - vq * s;
+    double v_beta = vd * s + vq * c;
+    double ref_a = v_alpha;
+    double ref_b = -0.5 * v_alpha + 0.8660254037844386 * v_beta;
+    double ref_c = -0.5 * v_alpha - 0.8660254037844386 * v_beta;
+    double vmx = ref_a;
+    if (ref_b > vmx) { vmx = ref_b; }
+    if (ref_c > vmx) { vmx = ref_c; }
+    double vmn = ref_a;
+    if (ref_b < vmn) { vmn = ref_b; }
+    if (ref_c < vmn) { vmn = ref_c; }
+    double v_off = -0.5 * (vmx + vmn);
+    double inv_v_half = mod_index / (vdc * 0.5);
+    double ma = (ref_a + v_off) * inv_v_half;
+    double mb = (ref_b + v_off) * inv_v_half;
+    double mc = (ref_c + v_off) * inv_v_half;
+
+    // ── leg_compare(m): clamp, CCR = (uint32)((ARR/2)·(1 + m)); the timer then
+    //    gives duty CCR/ARR, i.e. the comparator level 2·CCR/ARR − 1 ──
+    if (ma > 1.0) { ma = 1.0; }
+    if (ma < -1.0) { ma = -1.0; }
+    if (mb > 1.0) { mb = 1.0; }
+    if (mb < -1.0) { mb = -1.0; }
+    if (mc > 1.0) { mc = 1.0; }
+    if (mc < -1.0) { mc = -1.0; }
+    double ccr_a = floor(arr_val * 0.5 * (1.0 + ma));
+    double ccr_b = floor(arr_val * 0.5 * (1.0 + mb));
+    double ccr_c = floor(arr_val * 0.5 * (1.0 + mc));
+    m_a_pend = 2.0 * ccr_a / arr_val - 1.0;
+    m_b_pend = 2.0 * ccr_b / arr_val - 1.0;
+    m_c_pend = 2.0 * ccr_c / arr_val - 1.0;
+
+    theta_cmd = th;
+    theta_unw = theta_acc;
+    vd_cmd = vd;
+    vq_cmd = vq;
+    v_amp = va_;
+    speed_applied = speed_applied_rpm;
+    motor_st = st0;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  LOAD AND MONITORS
+// ═══════════════════════════════════════════════════════════════
+
+// Load torque, N·m: 0 until t_start, raised-cosine rise to T_load over t_rise
+// (as FOC_HCA/model/drive.hvr). Drives a current source shaft → ground: an
+// ACTIVE torque, so after a pole slip it keeps driving the shaft backwards.
+digital module LoadRamp<double T_load, double t_start, double t_rise>
+    (output double t_load)[]
+{
+    t_load = 0;
+    if (time >= t_start) {
+        double x = (time - t_start) / t_rise;
+        if (x >= 1.0) { t_load = T_load; }
+        else { t_load = T_load * 0.5 * (1.0 - cos(3.141592653589793 * x)); }
+    }
+}
+
+// Load angle δ = θ_cmd − θ_e [°el], unwrapped: the commanded dq frame relative
+// to the rotor's (δ > 0 motoring). Stays bounded while in synchronism; a
+// growing δ is pole slipping. Also the speed deviation from the final speed
+// reference (the CSV keeps 7 significant digits). Unclocked: every solver step.
+digital module Monitor<double w_final>
+    (input double theta_unw, input double theta_e, input double omega,
+     output double delta_deg, output double w_dev)[]
+{
+    delta_deg = (theta_unw - theta_e) * 57.29577951308232;
+    w_dev = omega - w_final;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  TEST BENCH: DYNAMOMETER IN SPEED MODE (steady-state decks only)
+// ═══════════════════════════════════════════════════════════════
+//
+//  NOT part of the firmware. With 2 µs dead time the firmware's V_ALIGN and
+//  V_BOOST lie inside the inverter's dead-time voltage band, so the drive does
+//  not start on its own (openloop_fw.hvr, README). The steady-state decks
+//  therefore bring the rotor to speed the way a test bench would: a stiff
+//  speed-controlled dyno, coupled through a clutch (gate-controlled
+//  conductance), follows the same ramp as the firmware's speed reference
+//  (starting when ALIGN ends) and is declutched at t_release. From then on the
+//  shaft is driven by the V/f drive alone, against B and the load torque.
+//  dyno_on = 0: the clutch never closes (Roff only, 1e-9 N·m·s/rad).
+
+digital module DynoProfile<double dyno_on, double t_start, double ramp_rpm_s,
+                           double speed_rpm, double t_release>
+    (output double w_prof, output double g_clutch)[]
+{
+    double w = 0.0;
+    if (time > t_start) {
+        w = ramp_rpm_s * (time - t_start);
+        if (w > speed_rpm) { w = speed_rpm; }
+    }
+    w_prof = w * 0.10471975511965977;
+    g_clutch = 0.0;
+    if (dyno_on > 0.5 && time < t_release) { g_clutch = 1.0; }
+}
+
+// Speed source behind a clutch: torque = (ω_shaft − ω_prof)·G, G = 1/Ron when
+// engaged, 1/Roff when not (V = rad/s, current = N·m, as in <electromechanical>).
+// t_dyno is the torque the rotor delivers into the dyno (> 0: dyno brakes).
+analog module Dyno<double Ron, double Roff>
+    (input double w_prof, input double g, output double t_dyno)[wire shaft]
+{
+    wire ws;
+    voltage_source vw<>(w_prof) [ws, gnd];
+    R<Roff>() [shaft, ws];
+    double on = 0.0;
+    if (g > 0.5) { on = 1.0; }
+    double i_sw = on * (1.0 / Ron - 1.0 / Roff) * (V(shaft) - V(ws));
+    current_source<>(i_sw) [shaft, ws];
+    t_dyno = (V(shaft) - V(ws)) * (on / Ron + (1.0 - on) / Roff);
+}
+
+// DC link with an ammeter, and the motor's phase-to-neutral voltages (the
+// isolated star point is the mean of the three terminals, as in PMSM).
+// i_bus > 0: power drawn from the bus.
+analog module BusAndPhaseProbe<double vdc>
+    (output double i_bus, output double van, output double vbn, output double vcn)
+    [wire dc_p, wire a, wire b, wire c]
+{
+    voltage_source vs<vdc>() [dc_p, gnd];
+    i_bus = 0.0 - I(vs);
+    double vn = (V(a) + V(b) + V(c)) / 3.0;
+    van = V(a) - vn;
+    vbn = V(b) - vn;
+    vcn = V(c) - vn;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  THE DRIVE: firmware V/f on the 30 kHz clock, 15 kHz carrier, dead time,
+//  switched bridge, IPMSM, load.
+// ═══════════════════════════════════════════════════════════════
+
+module Drive<double t_align1, double t_align2, double speed_ref_rpm, double ramp_rpm_s,
+             double T_load, double t_load_start, double t_load_rise, double t_dead,
+             double dyno_on, double t_release>()[]
+{
+    wire va, vb, vc;
+    wire shaft;
+    wire dc_p;
+
+    state double m_a = 0;
+    state double m_b = 0;
+    state double m_c = 0;
+    state double theta_cmd = 0;
+    state double theta_unw = 0;
+    state double vd_cmd = 0;
+    state double vq_cmd = 0;
+    state double v_amp = 0;
+    state double speed_applied = 0;
+    state double motor_st = 0;
+
+    state double s_a = 0;
+    state double s_b = 0;
+    state double s_c = 0;
+    state double g_a_hi = 0;
+    state double g_a_lo = 0;
+    state double g_b_hi = 0;
+    state double g_b_lo = 0;
+    state double g_c_hi = 0;
+    state double g_c_lo = 0;
+
+    state double omega = 0;
+    state double motor_i_d = 0;
+    state double motor_i_q = 0;
+    state double theta_e = 0;
+    state double torque_em = 0;
+    state double t_load = 0;
+    state double delta_deg = 0;
+    state double w_dev = 0;
+    state double w_prof = 0;
+    state double g_clutch = 0;
+    state double t_dyno = 0;
+    state double i_bus = 0;
+    state double van = 0;
+    state double vbn = 0;
+    state double vcn = 0;
+
+    // ── firmware V/f; CONTROL_DT = 1/30 kHz (the clock), see README for the
+    //    firmware's 1/29998.2 s ──
+    //                     T_ALIGN1  T_ALIGN2  speed_ref      ramp        CONTROL_DT
+    module ctrl = FirmwareVf<t_align1, t_align2, speed_ref_rpm, ramp_rpm_s, 33.333333333333333u,
+    //                     POLE_PAIRS K_VF    V_BOOST V_MAX  V_ALIGN VDC  M    ARR_VAL
+                           4,         0.0955, 0.5,    300.0, 10.0,   310, 1.0, 5666>
+                     (m_a, m_b, m_c, theta_cmd, theta_unw, vd_cmd, vq_cmd, v_amp,
+                      speed_applied, motor_st)[] @mcu;
+
+    // ── Power stage, unclocked: TIM8 compare as a plain carrier comparison
+    //    (the zero sequence is already in m_x, as in the firmware), dead time
+    //    and switched bridge placed by .zcd / time breakpoints between ticks ──
+    module pwm = Spwm3<15k>(m_a, m_b, m_c, s_a, s_b, s_c)[];
+    module dt_a = DeadTime<t_dead>(s_a, g_a_hi, g_a_lo)[];
+    module dt_b = DeadTime<t_dead>(s_b, g_b_hi, g_b_lo)[];
+    module dt_c = DeadTime<t_dead>(s_c, g_c_hi, g_c_lo)[];
+
+    module bus = BusAndPhaseProbe<310>(i_bus, van, vbn, vcn)[dc_p, va, vb, vc];
+    module inverter = SwitchedThreePhaseBridge<>(g_a_hi, g_a_lo, g_b_hi, g_b_lo, g_c_hi, g_c_lo)
+                          [dc_p, gnd, va, vb, vc];
+
+    //                        Rs   Ld     Lq     flux_m p  J       B    theta0
+    module motor_pmsm = IPMSM<3.1, 15.7m, 19.7m, 99m,   4, 0.0014, 50u, 0>
+                            (omega, motor_i_d, motor_i_q, theta_e, torque_em)
+                            [va, vb, vc, shaft];
+
+    module mon = Monitor<speed_ref_rpm * 0.10471975511965977>
+                     (theta_unw, theta_e, omega, delta_deg, w_dev)[];
+
+    module load = LoadRamp<T_load, t_load_start, t_load_rise>(t_load)[];
+    current_source<>(t_load)[shaft, gnd];
+
+    // test bench only (dyno_on = 0: never engaged); ramp starts when ALIGN ends
+    module dprof = DynoProfile<dyno_on, t_align1 + t_align2, ramp_rpm_s, speed_ref_rpm, t_release>
+                       (w_prof, g_clutch)[];
+    module dyno = Dyno<10m, 1e9>(w_prof, g_clutch, t_dyno)[shaft];
+}

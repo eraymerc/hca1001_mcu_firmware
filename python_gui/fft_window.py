@@ -7,13 +7,13 @@ from PyQt5.QtWidgets import QCheckBox, QComboBox, QHBoxLayout, QLabel, QMainWind
 
 from protocol import SAMPLE_RATE_HZ
 
-# Selectable FFT lengths at fs = 40 kHz. 40000 points = 1.0 s of data = 1 Hz
+# Selectable FFT lengths at fs ~= 30 kHz. 30000 points = 1.0 s of data = ~1 Hz
 # bins, enough to separate a ~67 Hz fundamental from its 5th/7th/11th/13th
 # harmonics with plenty of margin.
-FFT_SIZES = (4096, 8192, 16384, 40000, 80000, 160000)
-DEFAULT_FFT_SIZE = 40000
+FFT_SIZES = (4096, 8192, 16384, 30000, 60000, 120000)
+DEFAULT_FFT_SIZE = 30000
 MAX_FFT_SAMPLES = max(FFT_SIZES)   # MainWindow sizes its live ring to at least this
-VIEW_MAX_FREQS_HZ = (500, 1000, 2000, 5000, 20000)
+VIEW_MAX_FREQS_HZ = (500, 1000, 2000, 5000, 15000)
 DEFAULT_VIEW_MAX_HZ = 2000
 UPDATE_INTERVAL_MS = 250
 DB_FLOOR = 1e-12              # clamp before log10 so a true-zero bin doesn't give -inf
@@ -31,7 +31,7 @@ class FFTWindow(QMainWindow):
     ring buffer owned by the main window. Closing this window just stops its
     own refresh timer; it does not affect data acquisition.
 
-    Uses full-rate 40 kHz data (no display decimation is applied before the
+    Uses full-rate (~30 kHz) data (no display decimation is applied before the
     FFT). The mean is NOT removed and bin 0 is plotted (marked with a dot),
     so the DC component is visible.
 
@@ -49,8 +49,9 @@ class FFTWindow(QMainWindow):
     between bins (66.7 Hz does, at 1 Hz resolution).
     """
 
-    def __init__(self, signal_name: str, label: str, get_buffer_fn, parent=None):
+    def __init__(self, signal_name: str, label: str, get_buffer_fn, parent=None, unit: str = "A"):
         super().__init__(parent)
+        self._unit = unit
         self._signal_name = signal_name
         self._get_buffer_fn = get_buffer_fn  # callable(name, n) -> numpy array (amps) of recent samples
 
@@ -202,7 +203,8 @@ class FFTWindow(QMainWindow):
         summary = self.harmonic_summary(freqs, amplitude)
         if summary is not None:
             dc, f1, a1, harm, thd = summary
-            parts = [f"DC: {dc:+.4f} A", f"f1: {f1:.2f} Hz  {a1:.3f} A pk"]
+            u = self._unit
+            parts = [f"DC: {dc:+.4f} {u}", f"f1: {f1:.2f} Hz  {a1:.3f} {u} pk"]
             parts += [f"H{h}: {pct:.2f}%" for h, pct in harm.items()]
             parts.append(f"THD(2-{THD_MAX_ORDER}): {thd:.2f}%")
             self.harmonics_label.setText("   ".join(parts))
@@ -222,7 +224,7 @@ class FFTWindow(QMainWindow):
             label = "Magnitude (dB" + (", RMS ref" if use_rms else ", peak ref") + ")"
         else:
             values = amplitude
-            label = "Amplitude (A RMS)" if use_rms else "Amplitude (A peak)"
+            label = f"Amplitude ({self._unit} RMS)" if use_rms else f"Amplitude ({self._unit} peak)"
 
         self.plot.setLabel("left", label)
         self.curve.setData(freqs, values)

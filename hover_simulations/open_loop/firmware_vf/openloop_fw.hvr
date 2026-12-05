@@ -1,0 +1,63 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  openloop_fw.hvr — our IGBT inverter + firmware V/f, start-up from standstill.
+//  Deck A: the firmware's open-loop mode (CONTROL_TYPE_OPENLOOP in
+//  Core/Src/main.c) exactly as written, on our inverter: 310 V bus, TIM8
+//  15 kHz center-aligned carrier, 2 µs dead time (BDTR DeadTime = 149 with
+//  CKD = /2), control ISR at 30 kHz (update event at peak and valley).
+//  Model: model/vf_drive.hvr. Description, results: README.md.
+//
+//      FirmwareVf @30 kHz ─► CCR (1-tick preload) ─► 15 kHz carrier ─► DeadTime 2 µs ×3
+//      (ALIGN → RAMP → RUN,                                              │
+//       θ += p·ω·dt, V = K_VF·|ωe| + V_BOOST)               switched bridge (310 V)
+//                                                                         │
+//                                                         IPMSM ── shaft ── load
+//
+//  ── Timeline (compressed; firmware values in brackets) ─────────────────────
+//      0     – 0.1 s   ALIGN step 1: θ = −90°, Vd = V_ALIGN = 10 V   [0.5 s]
+//      0.1   – 0.3 s   ALIGN step 2: θ = 0,    Vd = 10 V             [1.5 s]
+//      0.3   – 4.05 s  RAMP 0 → 1500 rpm at 400 rpm/s                [20 rpm/s, 75 s]
+//      4.25  – 4.30 s  3 N·m load, raised cosine (never reached here, see below)
+//  400 rpm/s is about the fastest ramp this V/f law can follow at all: with
+//  V_BOOST = 0.5 V and K_VF ≈ ψm its pull-out torque below ~100 rpm is only
+//  ~0.08 N·m even with an ideal inverter, and J·α at 400 rpm/s is 0.059 N·m.
+//  A faster ramp would lose the rotor for a reason the firmware does not have.
+//
+//  ── What happens (this model: hard dead time, Coss = 0, exactly 2 µs) ──────
+//  The drive does not start. With 2 µs dead time each leg loses
+//  Vdc·td·fsw = 9.3 V against its current; for the DC alignment vector
+//  (+10, −5, −5 V) that is (4/3)·9.3 = 12.4 V on phase A, more than the 10 V
+//  commanded, so no alignment current flows (max |i| 0.6 mA, the rotor stays
+//  at θe ≈ 0). In RAMP the commanded amplitude has to leave the dead-time
+//  band (fundamental ≈ (4/π)·9.3 = 11.8 V): current first exceeds 0.1 A at
+//  t = 0.99 s (reference 276 rpm, V = 11.55 V), with the rotor still at rest.
+//  The rotor can no longer pull in: it only rocks by ±43 rpm in the slipping
+//  field (current 2.3 A peak at 1.6 s).
+//  The run stops at 1.6 s (reference 520 rpm); the load phase would only
+//  drive the stalled rotor backwards (the load is an active torque).
+//  Same deck with DeadTime<0> (scratch twin): aligns at 3.2 A and follows the
+//  ramp with δ ≈ 3°. The 1500 rpm operating point is studied with a dyno
+//  start in openloop_fw_ss_*.hvr.
+//
+//  ── Cost ────────────────────────────────────────────────────────────────────
+//  2 µs ceiling, .zcd for the carrier edges (as FOC_HCA). The near-zero
+//  current makes the diodes commutate often: 3.78 M steps for 1.6 s.
+
+.save(main.drv.omega, main.drv.speed_applied, main.drv.delta_deg, main.drv.motor_st,
+      main.drv.motor_i_d, main.drv.motor_i_q, main.drv.torque_em,
+      main.drv.motor_pmsm.m.i_a, main.drv.motor_pmsm.m.i_b, main.drv.motor_pmsm.m.i_c,
+      main.drv.v_amp, main.drv.van, main.drv.i_bus, main.drv.t_load);
+
+.tran(0, 1.6, 2u);
+.solver(ndf2);
+.zcd;
+// controller clock: 30 kHz = TIM8 update events (peak and valley).
+// .clock takes a numeric literal only; this is 1/30000 s to the last bit.
+.clock(mcu, 33.333333333333333u);
+
+from "./model" import Drive;
+
+module main<>()[]
+{
+    //                T_al1 T_al2 rpm   rpm/s  T_load t_load t_rise t_dead dyno t_rel
+    module drv = Drive<0.1, 0.2,  1500, 400,   3.0,   4.25,  50m,   2u,    0,   0>()[];
+}

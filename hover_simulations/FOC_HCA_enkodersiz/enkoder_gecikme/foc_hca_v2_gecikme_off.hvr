@@ -1,0 +1,44 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  Copy of FOC_HCA_varyant2/foc_hca_v2_off.hvr with the firmware CCR preload delay
+//  (ccr_preload_delay = 1, see model/drive.hvr). Encoder reference for
+//  FOC_HCA_enkodersiz. Original header:
+//  HVR Testbench — IPMSM FOC speed drive with a Harmonic Control Array (HCA)
+//  compensating inverter dead time.  Deck: HCA OFF (baseline).
+//  VARIANT 2 (six harmonics). Identical to foc_hca_v2.hvr except hca_on = 0:
+//  the HCA library is still called every tick (six channels per axis), but
+//  hca_ctl stays 0, so its input and output are zero. Physically the same
+//  run as SIMS/FOC_HCA/foc_hca_off.hvr. See foc_hca_v2.hvr.
+// ─────────────────────────────────────────────────────────────────────────────
+//
+//  ── Cost ────────────────────────────────────────────────────────────────────
+//  2 µs ceiling (see SIMS/FOC/foc.hvr: < 0.1 rad/s, < 0.15 A against 1 µs),
+//  .zcd for the carrier edges, the dead-time turn-ons are time breakpoints.
+//  About 0.82 M steps (~46 s native); each .save column is ~11 MB of CSV
+//  (30 columns, ~330 MB).
+
+.save(main.drv.omega, main.drv.omega_ref, main.drv.w_dev,
+      main.drv.motor_i_d, main.drv.motor_i_q, main.drv.id_ref, main.drv.iq_ref,
+      main.drv.torque_em, main.drv.t_load,
+      main.drv.motor_pmsm.m.i_a, main.drv.motor_pmsm.m.i_b, main.drv.motor_pmsm.m.i_c,
+      main.drv.hca_alpha, main.drv.hca_beta, main.drv.hca_ctl,
+      main.drv.u5_mag, main.drv.u7_mag, main.drv.u11_mag, main.drv.u13_mag,
+      main.drv.u17_mag, main.drv.u19_mag,
+      main.drv.e5_mag, main.drv.e7_mag, main.drv.e11_mag, main.drv.e13_mag,
+      main.drv.e17_mag, main.drv.e19_mag,
+      main.drv.hca_n_calls, main.drv.hca_n_repeats);
+
+.tran(0, 700m, 2u);
+.solver(ndf2);
+.zcd;
+// controller sample clock: 30 kHz = twice per 15 kHz PWM period (peak and valley).
+// .clock takes a numeric literal only; 33.333333333333333u is 1/30000 s to the
+// last bit of a double, and ticks are scheduled at k·period (no drift).
+.clock(mcu, 33.333333333333333u);
+
+from "./model" import Drive;
+
+module main<>()[]
+{
+    //                hca_on  ω_final [rad/s]        fe [Hz]  ccr_preload_delay
+    module drv = Drive<0,     157.07963267948966,    100, 1>()[];
+}

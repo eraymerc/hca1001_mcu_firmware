@@ -1,0 +1,40 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  openloop_fw_ss_1Nm.hvr — our IGBT inverter + firmware V/f at
+//  1500 rpm, 1 N·m.  Deck B (dyno start). Same model as openloop_fw.hvr
+//  (model/vf_drive.hvr): firmware V/f, 15 kHz, 2 µs dead time, 30 kHz control.
+//
+//  The firmware cannot start the motor through 2 µs of dead time
+//  (openloop_fw.hvr), so here a test-bench dyno in speed mode turns the rotor
+//  along the firmware's own ramp and is declutched at 0.70 s; from then on
+//  the V/f drive alone holds the shaft. The control law is unchanged.
+//
+//  ── Timeline ────────────────────────────────────────────────────────────────
+//      0    – 0.30 s   ALIGN (0.1 s at −90°, 0.2 s at 0; no current flows)
+//      0.30 – 0.60 s   RAMP 0 → 1500 rpm at 5000 rpm/s, dyno follows the same ramp
+//      0.70 s          dyno declutched
+//      0.75 – 0.80 s   1 N·m load, raised cosine (as FOC_HCA)
+//
+//  Result: hunts at once (±100 rpm), δ passes 180° at 1.061 s (pole slip at
+//  1 N·m). The run stops 40 ms after the slip: from there the ACTIVE load
+//  torque would only spin the stalled shaft backwards.
+//
+//  Cost: ~1–2 M steps per simulated second at the 2 µs ceiling.
+
+.save(main.drv.omega, main.drv.w_dev, main.drv.speed_applied, main.drv.delta_deg, main.drv.motor_st,
+      main.drv.motor_i_d, main.drv.motor_i_q, main.drv.torque_em, main.drv.t_load, main.drv.t_dyno,
+      main.drv.motor_pmsm.m.i_a, main.drv.motor_pmsm.m.i_b, main.drv.motor_pmsm.m.i_c,
+      main.drv.van, main.drv.vbn, main.drv.i_bus,
+      main.drv.theta_cmd, main.drv.theta_e, main.drv.v_amp, main.drv.m_a);
+
+.tran(0, 1.1, 2u);
+.solver(ndf2);
+.zcd;
+.clock(mcu, 33.333333333333333u);
+
+from "./model" import Drive;
+
+module main<>()[]
+{
+    //                T_al1 T_al2 rpm   rpm/s  T_load t_load t_rise t_dead dyno t_rel
+    module drv = Drive<0.1, 0.2,  1500, 5000,  1.0,   0.75,  50m,   2u,    1,   0.70>()[];
+}

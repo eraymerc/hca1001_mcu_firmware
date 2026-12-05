@@ -77,6 +77,23 @@ QComboBox QAbstractItemView {
     background-color: #2a2a2a;
     selection-background-color: #3a5a7a;
 }
+/* Disabled containers (e.g. the FOC group on open-loop firmware) must look
+   greyed, not just refuse input: the global QWidget colour above would
+   otherwise keep their labels / combos at full brightness. */
+QLabel:disabled, QCheckBox:disabled {
+    color: #6a6a6a;
+}
+QComboBox:disabled, QDoubleSpinBox:disabled {
+    color: #6a6a6a;
+    background-color: #262626;
+    border-color: #333333;
+}
+QGroupBox:disabled {
+    border-color: #2c2c2c;
+}
+QGroupBox::title:disabled {
+    color: #5a6a7a;
+}
 QCheckBox {
     spacing: 6px;
 }

@@ -9,7 +9,7 @@
 //  ── Cost ────────────────────────────────────────────────────────────────────
 //  2 µs ceiling (see SIMS/FOC/foc.hvr: < 0.1 rad/s, < 0.15 A against 1 µs),
 //  .zcd for the carrier edges, the dead-time turn-ons are time breakpoints.
-//  About 1.1 M steps; each .save column is ~15 MB of CSV.
+//  About 0.82 M steps (~46 s native); each .save column is ~11 MB of CSV.
 
 .save(main.drv.omega, main.drv.omega_ref, main.drv.w_dev,
       main.drv.motor_i_d, main.drv.motor_i_q, main.drv.id_ref, main.drv.iq_ref,
@@ -22,8 +22,10 @@
 .tran(0, 700m, 2u);
 .solver(ndf2);
 .zcd;
-// controller sample clock: 40 kHz = twice per 20 kHz PWM period (peak and valley)
-.clock(mcu, 25u);
+// controller sample clock: 30 kHz = twice per 15 kHz PWM period (peak and valley).
+// .clock takes a numeric literal only; 33.333333333333333u is 1/30000 s to the
+// last bit of a double, and ticks are scheduled at k·period (no drift).
+.clock(mcu, 33.333333333333333u);
 
 from "./model" import Drive;
 

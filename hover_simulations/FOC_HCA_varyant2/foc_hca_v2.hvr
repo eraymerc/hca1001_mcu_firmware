@@ -1,0 +1,57 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  HVR Testbench — IPMSM FOC speed drive with a Harmonic Control Array (HCA)
+//  compensating inverter dead time.  VARIANT 2, deck: HCA ON, six harmonics.
+//  (foc_hca_v2_off.hvr is the same drive with hca_on = 0.)
+// ─────────────────────────────────────────────────────────────────────────────
+//
+//  Same drive, timing and scenario as SIMS/FOC_HCA/foc_hca.hvr (310 V, 15 kHz
+//  PWM, 2 µs dead time, 30 kHz controller, 1500 rpm / fe = 100 Hz, 3 N·m).
+//  The only difference is in the HCA (model/drive.hvr, HCA_Controller):
+//
+//      −iα ─► HCA α (5, 7, 11, 13, 17, 19) ─► uα ──► + v_α
+//      −iβ ─► HCA β (5, 7, 11, 13, 17, 19) ─► uβ ──► + v_β
+//
+//  5th/7th gains are FOC_HCA's (model-based). 11/13/17/19 use the user's
+//  method: |X_k| = I_k(HCA off)/V_k(dead-time theory), |Ki| = 1/(τ|X_k|),
+//  |Kp| = 0.1/|X_k|, angle = the 7th's 28.91° (an assumption of this
+//  variant; see README.md and gains.py).
+//
+//  ── The run ─────────────────────────────────────────────────────────────────
+//      0 – 100 ms    ω_ref ramps 0 → 50π rad/s (1500 rpm, fe = 100 Hz exactly)
+//      150 – 200 ms  3 N·m load ramps on (raised cosine)
+//      250 ms        HCA allowed; MATLAB's enable logic (ω_ref final and
+//                    |speed error| ≤ 100 rpm for 50 ms) then ramps hca_ctl
+//                    0 → 1 at 20 /s, i.e. 300 – 350 ms
+//      600 – 700 ms  steady-state window for the FFT / ripple metrics
+//
+//  ── Cost ────────────────────────────────────────────────────────────────────
+//  2 µs ceiling, .zcd for the carrier edges, dead-time turn-ons are time
+//  breakpoints. About 0.82 M steps (~46 s native); each .save column is
+//  ~11 MB of CSV (30 columns, ~330 MB).
+
+.save(main.drv.omega, main.drv.omega_ref, main.drv.w_dev,
+      main.drv.motor_i_d, main.drv.motor_i_q, main.drv.id_ref, main.drv.iq_ref,
+      main.drv.torque_em, main.drv.t_load,
+      main.drv.motor_pmsm.m.i_a, main.drv.motor_pmsm.m.i_b, main.drv.motor_pmsm.m.i_c,
+      main.drv.hca_alpha, main.drv.hca_beta, main.drv.hca_ctl,
+      main.drv.u5_mag, main.drv.u7_mag, main.drv.u11_mag, main.drv.u13_mag,
+      main.drv.u17_mag, main.drv.u19_mag,
+      main.drv.e5_mag, main.drv.e7_mag, main.drv.e11_mag, main.drv.e13_mag,
+      main.drv.e17_mag, main.drv.e19_mag,
+      main.drv.hca_n_calls, main.drv.hca_n_repeats);
+
+.tran(0, 700m, 2u);
+.solver(ndf2);
+.zcd;
+// controller sample clock: 30 kHz = twice per 15 kHz PWM period (peak and valley).
+// .clock takes a numeric literal only; 33.333333333333333u is 1/30000 s to the
+// last bit of a double, and ticks are scheduled at k·period (no drift).
+.clock(mcu, 33.333333333333333u);
+
+from "./model" import Drive;
+
+module main<>()[]
+{
+    //                hca_on  ω_final [rad/s]        fe [Hz]
+    module drv = Drive<1,     157.07963267948966,    100>()[];
+}

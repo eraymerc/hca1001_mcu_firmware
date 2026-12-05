@@ -1,0 +1,151 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  afo_pll.hvr — active-flux Ortega observer + PLL (rotor angle and speed
+//  without an encoder). Not a deck: one module, no main, no directives.
+//  Hover imports whole directories, so this file sits alone in observer/.
+// ─────────────────────────────────────────────────────────────────────────────
+//
+//  Reference: R. Ortega, L. Praly, A. Astolfi, J. Lee, K. Nam, "Estimation of
+//  rotor position and speed of permanent magnet synchronous motors with
+//  guaranteed stability", IEEE TCST 19(3), 2011, with the active-flux
+//  extension that makes the same gradient observer work for a salient (IPMSM)
+//  machine.
+//
+//  ── Continuous-time model ───────────────────────────────────────────────────
+//
+//  Stator flux in αβ:   dψ/dt = v − Rs·i
+//  Active flux:         η = ψ − Lq·i = ψa·(cos θe, sin θe),
+//                       ψa = ψm + (Ld − Lq)·id
+//  i.e. η lies on the d axis, so its angle IS the rotor angle, and its length
+//  is known once id is. The observer integrates the flux model and pulls the
+//  estimate radially onto the circle of radius ψa:
+//
+//      dx̂/dt = v − Rs·i + (γ/2)·η̂·(ψa_ref² − |η̂|²),   η̂ = x̂ − Lq·i
+//      ψa_ref = ψm + (Ld − Lq)·îd                (îd: previous tick, θ̂)
+//      θ_obs  = atan2(η̂β, η̂α)
+//
+//  Linearised about the true flux, an error e = x̂ − ψ obeys
+//  de/dt = −λ·(n·nᵀ)·e, λ = γ·ψa², n = η/|η| rotating at ωe: the radial part
+//  decays at λ, the tangential part only through the rotation. In rotor
+//  coordinates the error poles solve s² + λ·s + ωe² = 0, so the slowest
+//  rate is λ/2 for ωe > λ/2 and ≈ ωe²/λ below it (γ too large makes the
+//  angle converge more slowly at low speed, not faster). γ is chosen in the
+//  deck; see there.
+//
+//  ── PLL on the observer angle ────────────────────────────────────────────────
+//
+//      ε     = (η̂β·cos θ̂ − η̂α·sin θ̂)/|η̂| = sin(θ_obs − θ̂)
+//      ω̂e    = Kp·ε + Ki·Σε·Ts                    (PI)
+//      θ̂     ← θ̂ + Ts·ω̂e                          (integrator)
+//      ω̂m    = ω̂e/p
+//  Linearised (ε ≈ θ_obs − θ̂): θ̂/θ_obs = (Kp·s + Ki)/(s² + Kp·s + Ki), so
+//  Kp = 2ζωn, Ki = ωn².
+//
+//  ── Discretisation (once per tick of the clock the instance is bound to) ───
+//
+//  At tick k (t_k), with Ts = dt (the clock period):
+//    1. i_k = Clarke(i_a, i_b, i_c), the phase currents sampled at t_k.
+//    2. x̂_k = x̂_{k−1} + Ts·[ v*_{k−1} − Rs·(i_{k−1} + i_k)/2
+//                              + (γ/2)·η̂_{k−1}·(ψa_ref,k−1² − |η̂_{k−1}|²) ]
+//       v*_{k−1} is the αβ voltage COMMANDED at the previous tick, i.e. the
+//       one the modulator applied over [t_{k−1}, t_k] (with a symmetric
+//       carrier whose peak and valley fall on the ticks, its volt-seconds over
+//       that interval are exactly v*_{k−1}·Ts in the linear range). The
+//       resistive drop uses the trapezoid of the two current samples; the
+//       correction term is explicit (forward Euler, λ·Ts ≪ 1).
+//    3. η̂_k = x̂_k − Lq·i_k, θ_obs = atan2(η̂_k).
+//    4. θ̂_k (propagated at the previous tick) is the output angle for this
+//       tick. ε_k from η̂_k and θ̂_k; ω̂e_k = Kp·ε_k + (integrator incl. ε_k).
+//    5. Store îd_k = Park(i_k, θ̂_k) for the next ψa_ref, i_k, and
+//       θ̂_{k+1} = wrap(θ̂_k + Ts·ω̂e_k).
+//  Initial state: x̂ = (ψm, 0) + Lq·i, i.e. a rotor-angle guess of 0, and
+//  θ̂ = 0, ω̂e = 0. Nothing is reset later.
+//
+//  ── Ports ───────────────────────────────────────────────────────────────────
+//
+//  Inputs: the three phase currents sampled at the tick (A; amplitude-
+//  invariant Clarke, so offsets with i_a + i_b + i_c ≠ 0 are rejected), and
+//  the αβ voltage commanded at the PREVIOUS tick (V). Bind the instance to the
+//  controller clock and declare it BEFORE the controller it feeds: in a loop
+//  observer → controller → observer, Hover evaluates clocked modules of one
+//  tick in declaration order, so the observer then reads the controller's
+//  output still holding the previous tick's command.
+//  Outputs: θ̂ (rad, wrapped to [−π, π)), ω̂e (electrical rad/s, the PLL PI
+//  output that drives θ̂), ω̂m = ω̂e/p, θ_obs (raw observer angle, rad),
+//  |η̂| and ψa_ref (Wb), and the PLL error ε = sin(θ_obs − θ̂).
+//
+//  Template parameters: the MODEL values the observer believes
+//  (Rs_hat, Ld_hat, Lq_hat, psim_hat: set them unequal to the motor's for a
+//  mismatch test), the pole-pair count, γ, and the PLL gains.
+// ─────────────────────────────────────────────────────────────────────────────
+
+from <math> import sin, cos, atan2, sqrt, floor;
+
+// wrap to [−π, π)
+func double afo_wrap(double x) {
+    return x - 6.283185307179586 * floor((x + 3.141592653589793) / 6.283185307179586);
+}
+
+digital module ActiveFluxObserverPLL<double Rs_hat, double Ld_hat, double Lq_hat,
+                                     double psim_hat, double p, double gamma,
+                                     double Kp_pll, double Ki_pll>
+    (input double i_a, input double i_b, input double i_c,
+     input double v_al_prev, input double v_be_prev,
+     output double theta_hat, output double omega_e_hat, output double omega_m_hat,
+     output double theta_obs, output double psi_a_hat, output double psi_a_ref,
+     output double pll_err)[]
+{
+    state int started = 0;
+    state double x_al = 0;        // stator-flux estimate x̂, Wb
+    state double x_be = 0;
+    state double ial_z = 0;       // previous tick's i_αβ
+    state double ibe_z = 0;
+    state double id_z = 0;        // previous tick's îd (Park with θ̂)
+    state double th = 0;          // θ̂ for the current tick
+    state double w_int = 0;       // PLL integrator, electrical rad/s
+
+    // 1. Clarke (amplitude invariant)
+    double i_al = (2.0 * i_a - i_b - i_c) / 3.0;
+    double i_be = 0.5773502691896258 * (i_b - i_c);
+
+    double pa_ref = psim_hat + (Ld_hat - Lq_hat) * id_z;
+
+    // 2. flux model + radial correction over [t_{k-1}, t_k]
+    if (started == 0) {
+        x_al = psim_hat + Lq_hat * i_al;
+        x_be = Lq_hat * i_be;
+        started = 1;
+    } else {
+        double eal_z = x_al - Lq_hat * ial_z;
+        double ebe_z = x_be - Lq_hat * ibe_z;
+        double g = 0.5 * gamma * (pa_ref * pa_ref - (eal_z * eal_z + ebe_z * ebe_z));
+        x_al = x_al + dt * (v_al_prev - Rs_hat * 0.5 * (ial_z + i_al) + g * eal_z);
+        x_be = x_be + dt * (v_be_prev - Rs_hat * 0.5 * (ibe_z + i_be) + g * ebe_z);
+    }
+
+    // 3. active flux and its angle
+    double eta_al = x_al - Lq_hat * i_al;
+    double eta_be = x_be - Lq_hat * i_be;
+    double mag = sqrt(eta_al * eta_al + eta_be * eta_be);
+    theta_obs = atan2(eta_be, eta_al);
+
+    // 4. PLL
+    double c = cos(th);
+    double s = sin(th);
+    double e = 0.0;
+    if (mag > 1e-6) { e = (eta_be * c - eta_al * s) / mag; }
+    w_int = w_int + Ki_pll * dt * e;
+    double w_e = Kp_pll * e + w_int;
+
+    theta_hat = th;
+    omega_e_hat = w_e;
+    omega_m_hat = w_e / p;
+    psi_a_hat = mag;
+    psi_a_ref = pa_ref;
+    pll_err = e;
+
+    // 5. memory for the next tick
+    id_z = i_al * c + i_be * s;
+    ial_z = i_al;
+    ibe_z = i_be;
+    th = afo_wrap(th + dt * w_e);
+}

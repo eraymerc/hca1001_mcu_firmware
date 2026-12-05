@@ -1,4 +1,4 @@
-"""numpy-backed sample storage for the 40 kHz 3-phase current stream.
+"""numpy-backed sample storage for the ~30 kHz stream (Ia, Ib, Ic, id, iq, theta).
 
 Two independent buffers, both owned and written by the GUI thread only:
 
@@ -8,25 +8,28 @@ Two independent buffers, both owned and written by the GUI thread only:
                   SESSION_CAP_SECONDS. Stops appending once full (the live
                   ring keeps running), exactly like the old 1-phase GUI.
 
-Samples are stored as raw int16 mA, columns (Ia, Ib, Ic). Conversion to
-amps happens only when something is displayed or exported.
+Samples are stored as raw int16 wire values, columns protocol.SIGNAL_NAMES
+(Ia, Ib, Ic, id, iq in mA; theta in 1/65536 turn). Conversion to
+engineering units happens only when something is displayed or exported.
+Session cap memory: ~18,000,000 samples x 6 columns x 2 bytes = ~216 MB
+(reserved up front, committed only as data arrives).
 """
 
 import numpy as np
 
-from protocol import NUM_PHASES, SAMPLE_RATE_HZ, SAMPLES_PER_FRAME
+from protocol import NUM_SIGNALS, SAMPLE_RATE_HZ, SAMPLES_PER_FRAME
 
 SESSION_CAP_SECONDS = 600                     # 10 minutes
-SESSION_CAP_SAMPLES = int(SESSION_CAP_SECONDS * SAMPLE_RATE_HZ)   # 24,000,000
+SESSION_CAP_SAMPLES = int(SESSION_CAP_SECONDS * SAMPLE_RATE_HZ)   # ~18,000,000
 SESSION_CAP_FRAMES = SESSION_CAP_SAMPLES // SAMPLES_PER_FRAME     # 3,000,000
 
 
 class LiveRing:
-    """Fixed-size circular buffer of int16 samples, shape (capacity, 3)."""
+    """Fixed-size circular buffer of int16 samples, shape (capacity, ncols)."""
 
-    def __init__(self, capacity: int):
+    def __init__(self, capacity: int, ncols: int = NUM_SIGNALS):
         self.capacity = int(capacity)
-        self._data = np.zeros((self.capacity, NUM_PHASES), dtype=np.int16)
+        self._data = np.zeros((self.capacity, ncols), dtype=np.int16)
         self._head = 0          # next write index
         self.total = 0          # samples ever written (monotonic)
 
@@ -73,10 +76,10 @@ class SessionStore:
     snapshot() views while the GUI thread keeps appending past them.
     """
 
-    def __init__(self, cap_samples: int = SESSION_CAP_SAMPLES):
+    def __init__(self, cap_samples: int = SESSION_CAP_SAMPLES, ncols: int = NUM_SIGNALS):
         self.cap_frames = cap_samples // SAMPLES_PER_FRAME
         self.cap_samples = self.cap_frames * SAMPLES_PER_FRAME
-        self._samples = np.empty((self.cap_samples, NUM_PHASES), dtype=np.int16)
+        self._samples = np.empty((self.cap_samples, ncols), dtype=np.int16)
         self._seq = np.empty(self.cap_frames, dtype=np.uint32)
         self.n_frames = 0
 

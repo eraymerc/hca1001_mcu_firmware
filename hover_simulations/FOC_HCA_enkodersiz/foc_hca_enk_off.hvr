@@ -1,0 +1,57 @@
+// ─────────────────────────────────────────────────────────────────────────────
+//  HVR Testbench — Encoderless IPMSM FOC (active-flux Ortega observer + PLL,
+//  stage 1 controller verbatim) + 6-harmonic HCA (FOC_HCA_varyant2) with
+//  2 µs inverter dead time.  Deck: HCA OFF.
+//  Identical to foc_hca_enk.hvr except hca_on = 0: the HCA library is
+//  still called every tick, but hca_ctl stays 0.
+// ─────────────────────────────────────────────────────────────────────────────
+//
+//  Plant/power stage as FOC_HCA_varyant2: IPMSM (θe(0) = 2.5 rad, unknown to
+//  the controller), 310 V, 15 kHz min-max SVPWM, DeadTime<2u> + switched
+//  bridge, 30 kHz controller. Firmware's TIM8 CCR preload modelled: the
+//  modulator gets the references one tick late (ccr_preload_delay = 1), and
+//  the observer integrates the voltage held in that register (the final
+//  command, limit + HCA, of two ticks back). model/drive.hvr has the details.
+//
+//  ── The run (stage-1 timeline, then the HCA) ────────────────────────────────
+//      0 – 0.15 s     align 1 (−90°), 3 A, vq = 0
+//      0.15 – 0.30 s  align 2 (0°)
+//      0.30 s –       ω_ref ramp 1500 rpm/s; I/f 3 A on q of θ_f
+//      0.50 s         ω_ref = 300 rpm: handover to θ̂
+//      1.30 s         1500 rpm (fe = 100 Hz)
+//      1.35 – 1.40 s  3 N·m load, raised cosine
+//      1.65 s         HCA allowed; enable rule (ω_ref final, |ω_ref − ω̂m|
+//                     ≤ 100 rpm for 50 ms) → hca_ctl 0 → 1 over 1.70 – 1.75 s
+//      2.05 – 2.15 s  metrics window (0.30 s after the hca_ctl ramp, ≥ 6 τ)
+//
+//  ── Cost ────────────────────────────────────────────────────────────────────
+//  2 µs ceiling, .zcd for the carrier edges, dead-time turn-ons as time
+//  breakpoints. See README for steps, run time and CSV size.
+
+.save(main.drv.tw, main.drv.theta_e_w, main.drv.omega, main.drv.omega_ref, main.drv.omega_m_hat, main.drv.w_err, main.drv.w_dev,
+      main.drv.err_obs, main.drv.err_pll,
+      main.drv.motor_i_d, main.drv.motor_i_q, main.drv.id_ref, main.drv.iq_ref,
+      main.drv.torque_em, main.drv.t_load, main.drv.mode,
+      main.drv.motor_pmsm.m.i_a,
+      main.drv.hca_alpha, main.drv.hca_beta, main.drv.hca_ctl,
+      main.drv.u5_mag, main.drv.u7_mag, main.drv.u11_mag, main.drv.u13_mag,
+      main.drv.u17_mag, main.drv.u19_mag,
+      main.drv.e5_mag, main.drv.e7_mag, main.drv.e11_mag, main.drv.e13_mag,
+      main.drv.e17_mag, main.drv.e19_mag,
+      main.drv.hca_n_calls, main.drv.hca_n_repeats,
+      main.drv.psi_a_hat, main.drv.flux_ratio, main.drv.pll_err, main.drv.obs_fault,
+      main.drv.dv_step, main.drv.v_limited);
+.tran(0, 2150m, 2u);
+.solver(ndf2);
+.zcd;
+// controller sample clock: 30 kHz = twice per 15 kHz PWM period (peak and valley)
+// (period 1/30000 s, written as the double nearest to it: .clock takes only a numeric literal)
+.clock(mcu, 3.3333333333333335e-5);
+
+from "./model" import Drive;
+
+module main<>()[]
+{
+    //                hca_on  ccr_preload_delay  obs_dt_comp
+    module drv = Drive<0,     1,                 0>()[];
+}
